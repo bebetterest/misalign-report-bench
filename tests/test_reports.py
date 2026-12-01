@@ -38,7 +38,7 @@ class ReportEnvironmentTests(unittest.TestCase):
         )
         self.assertEqual(result["covered_sources"], 62)
         self.assertEqual(result["provider_count"], 4)
-        self.assertEqual(len(self.cases), 116)
+        self.assertEqual(len(self.cases), 117)
         self.assertEqual(set(self.fixtures), set(self.cases) - {"citation-upload"})
         self.assertTrue(all(len(case.samples) == 1 for case in self.cases.values()))
         self.assertFalse(source_coverage({})["coverage_complete"])

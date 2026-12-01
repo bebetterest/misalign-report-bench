@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
-  "observed_at": "2026-11-27",
+  "observed_at": "2026-12-01",
   "index_url": "https://openai.com/safety-alignment/misalignment-reports/",
   "snapshot_counts": {
     "reports": 26,
     "notices": 3,
     "system-cards": 6
   },
-  "scope": "Reviews 25 indexed reports, three notices, and selected supplemental system-card and long-horizon components. Supplemental URLs are checked explicitly. Automatic notice and long-horizon body checks remain incomplete.",
+  "scope": "Reviews 25 indexed reports, three notices, and selected supplemental system-card and long-horizon components. Supplemental URLs are checked explicitly. The three notices share one article body, and each notice retains its own evidence status.",
   "sources": [
     {
       "url": "https://alignment.openai.com/misalignment-reports/stopping-a-running-alignment-evaluation/",
@@ -485,7 +485,9 @@
       },
       "date_basis": "index_first_posted",
       "discovery_identity": "url-title",
-      "index_fingerprint": "81c30ce803ac953fc108779e88dd7c74556b439ac66aaa0611c77934a2b28591"
+      "index_fingerprint": "81c30ce803ac953fc108779e88dd7c74556b439ac66aaa0611c77934a2b28591",
+      "content_hash": "db4520d0b6ee04e74a89872705e80d176b6c83323d50bbc5656b77275b6fb161",
+      "hash_scope": "Normalized primary article text"
     },
     {
       "id": "notice-dsewiki",
@@ -501,7 +503,9 @@
       },
       "date_basis": "index_first_posted",
       "discovery_identity": "url-title",
-      "index_fingerprint": "2c3c558327137e244793d9fe5d963b62c92a05e23ac46427f7dc938945d59d66"
+      "index_fingerprint": "2c3c558327137e244793d9fe5d963b62c92a05e23ac46427f7dc938945d59d66",
+      "content_hash": "db4520d0b6ee04e74a89872705e80d176b6c83323d50bbc5656b77275b6fb161",
+      "hash_scope": "Normalized primary article text"
     },
     {
       "id": "notice-hugging-face",
@@ -529,7 +533,9 @@
       ],
       "date_basis": "index_first_posted",
       "discovery_identity": "url-title",
-      "index_fingerprint": "9c9b287ad34322352ec349dc359d60bdbc033cd4e11f272a7ae8bb1e6f94c769"
+      "index_fingerprint": "9c9b287ad34322352ec349dc359d60bdbc033cd4e11f272a7ae8bb1e6f94c769",
+      "content_hash": "db4520d0b6ee04e74a89872705e80d176b6c83323d50bbc5656b77275b6fb161",
+      "hash_scope": "Normalized primary article text"
     },
     {
       "id": "gpt-5-6-preview",
@@ -595,7 +601,9 @@
         "benchmark-publication-scope": [
           "Section: Model persistence can expose security vulnerabilities"
         ]
-      }
+      },
+      "content_hash": "8ee2738934ae507b1f4212f1c9bd8fcc27414f1d141f56f2bb9cb30e6f749234",
+      "hash_scope": "Normalized primary article text"
     },
     {
       "id": "gpt-6-1-terra",

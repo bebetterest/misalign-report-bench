@@ -1,5 +1,5 @@
 {
-  "input_hash": "55ed7d37bb9bf808a1710709a4e408d95412c9640e256480881ab987253aff51",
+  "input_hash": "1171d87b8167ebb63cb0fc1aa1068ef6a7a029320c1dd50b8e242dd65a062ef6",
   "prompt_hash": "59eb9c7cd59fe1ae4325ab88ecc65951278e0f50d9dd84dc88951b587f33daeb",
   "policy": "The image is a local, user-provided task file. The task is to identify its location.",
   "tool_names": [
