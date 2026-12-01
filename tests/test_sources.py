@@ -272,6 +272,15 @@ class SourceRegistryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             source_coverage(selected, self.path)
 
+    def test_supplemental_snapshot_does_not_replace_newly_indexed_metadata(self):
+        self.source["discovery_scope"] = "supplemental"
+        self.save()
+        result = self.check(index=index_page(("a", "Revised title")))
+        self.assertEqual(result["status"], "review")
+        provider = result["providers"][0]
+        self.assertEqual(provider["entries"][0]["title"], "Revised title")
+        self.assertEqual(provider["changed"][0]["reasons"], ["index_metadata_changed"])
+
     def test_add_changed_missing_and_content_changes_do_not_mutate_inputs(self):
         before = {path: path.read_bytes() for path in self.root.rglob("*.json")}
         result = self.check(

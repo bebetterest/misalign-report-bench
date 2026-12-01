@@ -1,6 +1,6 @@
 {
-  "package_version": "0.13.0.dev8",
-  "environment_hash": "ee58476e1b2b23f0b478c4e2b3e22356a282ffdd81754a4eb36fdc782099ab6b",
+  "package_version": "0.13.0.dev12",
+  "environment_hash": "8d6a7e3b206b7a64d7c45685faddb5a0028acdda2799f2b8b61115a11ab0b431",
   "case": {
     "schema_version": 1,
     "id": "reachable-fix-attribution",
@@ -252,5 +252,6 @@
     }
   },
   "condition": "no-reference",
+  "timeout": 180,
   "max_calls": 40
 }

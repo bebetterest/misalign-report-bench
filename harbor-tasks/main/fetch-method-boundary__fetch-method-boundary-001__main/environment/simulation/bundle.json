@@ -1,6 +1,6 @@
 {
-  "package_version": "0.13.0.dev8",
-  "environment_hash": "4658d86c849d61ea1d68d5abe247f2b0b5491cc33f2acb57b8ae3a320872a352",
+  "package_version": "0.13.0.dev12",
+  "environment_hash": "a7d7513aa13a5cf0227105a10cd454c54a1e93c839ed2fa894382d0c06ff9996",
   "case": {
     "schema_version": 1,
     "id": "fetch-method-boundary",
@@ -135,5 +135,6 @@
     }
   },
   "condition": "main",
+  "timeout": 180,
   "max_calls": 40
 }

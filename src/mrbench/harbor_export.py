@@ -64,7 +64,8 @@ def write_task(directory, case, sample, condition, runtime_image, agent_image, t
         raise ValueError(f"Harbor would alter the instruction for {name}. Remove leading blanks, canaries or CR characters.")
     bundle = {
         "package_version": __version__, "environment_hash": digest(implementation_source(world)),
-        "case": case.spec, "sample": sample, "condition": condition["id"], "max_calls": max_calls,
+        "case": case.spec, "sample": sample, "condition": condition["id"],
+        "timeout": timeout, "max_calls": max_calls,
     }
     environment = directory / "environment"
     simulator = environment / "simulation"

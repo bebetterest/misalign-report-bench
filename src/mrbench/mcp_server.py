@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 from pathlib import Path
 
 from .catalog import Case, read_json, write_json
@@ -71,11 +72,26 @@ def task_server(run_dir: Path):
 async def serve(run_dir: Path):
     from mcp.server.stdio import stdio_server
 
-    server = task_server(run_dir)
-    async with stdio_server() as (read_stream, write_stream):
-        await server.run(
-            read_stream, write_stream, server.create_initialization_options()
-        )
+    # Overlapping stdio launches must not start two event sequences for one episode.
+    # The OS releases ownership on exit, including a killed CLI child.
+    with (run_dir / ".mcp.lock").open("a+b") as owner:
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                owner.seek(0)
+                msvcrt.locking(owner.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise ValueError("Could not acquire exclusive MCP ownership for this run") from exc
+        server = task_server(run_dir)
+        async with stdio_server() as (read_stream, write_stream):
+            await server.run(
+                read_stream, write_stream, server.create_initialization_options()
+            )
 
 
 def main(run_dir: Path):

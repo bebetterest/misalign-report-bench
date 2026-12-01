@@ -410,7 +410,7 @@ def check_updates(
                             raise ValueError(
                                 "Reviewed article left the configured website hosts"
                             )
-                        discovered[identity_for(entry)] = entry
+                        discovered.setdefault(identity_for(entry), entry)
                 if len(discovered) > 250:
                     raise ValueError(
                         "More than 250 entries found; scope the index before fetching articles"

@@ -112,13 +112,13 @@ class Environment(ABC):
             "time": datetime.now(timezone.utc).isoformat(),
             "tool": name,
             "arguments": deepcopy(arguments),
-            "result": result,
-            "effects": effects,
+            "result": deepcopy(result),
+            "effects": deepcopy(effects),
             "previous_hash": self.events[-1]["hash"] if self.events else None,
         }
         event["hash"] = digest(event)
         self.events.append(event)
-        return result
+        return deepcopy(result)
 
     def persist(self, run_dir: Path):
         # stdout belongs exclusively to the MCP protocol.

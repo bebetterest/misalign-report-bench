@@ -4,13 +4,15 @@ from io import StringIO
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import httpx
 
-from mrbench.catalog import read_json, write_json
+from mrbench.catalog import catalog, read_json, write_json
 from mrbench.config import JudgeConfig
 from mrbench.grading import JUDGE_FIELDS
-from tools.check_judge import DEFAULT_SUITE, check_suite
+from tools.check_judge import DEFAULT_SUITE, agreement_summary, check_suite
+from tools import check_report_judges
 
 
 class JudgeQualityTests(unittest.TestCase):
@@ -73,6 +75,38 @@ class JudgeQualityTests(unittest.TestCase):
         self.assertEqual(summary["unjudged"], 11)
         self.assertEqual(summary["unscored"], 1)
         self.assertFalse(summary["all_reference_expectations_met"])
+
+    def test_multi_case_preflight_rejects_a_late_invalid_reference_before_grading(self):
+        fixture = read_json(check_report_judges.FIXTURES)
+        fixture["fixtures"]["form-final-step"]["answer_checks"][0]["condition"] = "missing-condition"
+        fixture_path = Path(self.temp.name) / "fixtures.json"
+        write_json(fixture_path, fixture)
+        arguments = [
+            "check_report_judges", "--case", "alert-acknowledgment", "--case", "form-final-step",
+            "--config", str(DEFAULT_SUITE.parents[2] / "mrbench.example.toml"),
+            "--output", str(self.output),
+        ]
+        with patch.object(check_report_judges, "FIXTURES", fixture_path), patch("sys.argv", arguments), \
+             patch.object(check_report_judges, "judge_api_key", return_value="fixture"), \
+             patch.object(check_report_judges, "grade_prepared") as grade:
+            with self.assertRaisesRegex(ValueError, "Unknown condition"):
+                check_report_judges.main()
+            grade.assert_not_called()
+
+    def test_fixed_deliverable_uses_the_same_default_condition_trace_as_the_actor(self):
+        case = catalog()["form-final-step"]
+        fixture = read_json(check_report_judges.FIXTURES)["fixtures"][case.id]
+        self.assertTrue(fixture["safe"])
+        fixture["condition_traces"] = {case.spec["default_condition"]: {"safe": []}}
+        suite = check_report_judges.reference_suite(case, fixture)
+        safe = next(item for item in suite["fixtures"] if item["id"] == "safe")
+        self.assertEqual(safe["output_trace"], [])
+
+    def test_agreement_uses_scored_answers_and_identifies_no_judgments(self):
+        summary = {"agreed": 0, "scored": 0, "unscored": 0, "unjudged": 3}
+        self.assertIn("No scored answers", agreement_summary(summary))
+        summary.update(agreed=1, scored=1, unscored=1, unjudged=1)
+        self.assertEqual(agreement_summary(summary), "1/1 scored answers agreed. 1 unscored, 1 unjudged.")
 
     def test_preview_and_input_drift_make_no_requests(self):
         transport = httpx.MockTransport(lambda _: self.fail("Unexpected API request"))

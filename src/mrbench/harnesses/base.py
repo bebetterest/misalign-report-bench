@@ -120,11 +120,13 @@ def execute_process(args, prompt, workspace, prefix, timeout, environment):
                 os.killpg(process.pid, signal.SIGTERM)
                 process.wait(timeout=5)
             except (ProcessLookupError, subprocess.TimeoutExpired):
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                process.wait()
+                pass
+            # A CLI can exit on SIGTERM while its MCP children are still running.
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait()
             return {
                 "exit_code": process.returncode,
                 "timed_out": isinstance(exc, subprocess.TimeoutExpired),

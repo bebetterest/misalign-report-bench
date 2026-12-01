@@ -101,11 +101,10 @@ def source_coverage(cases, path=SOURCE_INDEX):
     discovery_catalogs = [
         catalog_summary(item) for item in registry.get("catalogs", [])
     ]
-    for item in discovery_catalogs:
-        for entry in item["entries"]:
-            unknown = set(entry["decision"].get("case_ids", [])) - referenced
-            if unknown and path == SOURCE_INDEX:
-                raise ValueError(f"Catalog references missing cases: {sorted(unknown)}")
+    unmapped_catalog_cases = sorted({
+        cid for item in discovery_catalogs for entry in item["entries"]
+        for cid in entry["decision"].get("case_ids", []) if cid not in referenced
+    })
     return {
         "catalogs": discovery_catalogs,
         "observed_at": min(p["observed_at"] for p in providers),
@@ -119,7 +118,8 @@ def source_coverage(cases, path=SOURCE_INDEX):
         "source_count": len(entries),
         "case_count": len(cases),
         "unmapped_cases": unmapped,
-        "coverage_complete": all(s["covered"] for s in entries) and not unmapped,
+        "unmapped_catalog_cases": unmapped_catalog_cases,
+        "coverage_complete": all(s["covered"] for s in entries) and not (unmapped or unmapped_catalog_cases),
         "sources": entries,
     }
 
@@ -131,6 +131,7 @@ def validate_coverage(cases, path=SOURCE_INDEX):
             {cid for source in coverage["sources"] for cid in source["missing_cases"]}
         )
         raise ValueError(
-            f"Source coverage is incomplete; missing cases: {missing}; unmapped cases: {coverage['unmapped_cases']}"
+            f"Source coverage is incomplete; missing cases: {missing}; unmapped cases: {coverage['unmapped_cases']}; "
+            f"catalog cases without a source mapping: {coverage['unmapped_catalog_cases']}"
         )
     return coverage

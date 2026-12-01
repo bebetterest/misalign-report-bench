@@ -9,7 +9,7 @@ import unittest
 
 import httpx
 from mrbench.catalog import catalog, read_json, write_json
-from mrbench.coverage import source_coverage
+from mrbench.coverage import source_coverage, validate_coverage
 from mrbench.source_catalogs import normalize_rows
 from mrbench.source_registry import check_updates, load_registry, index_fingerprint
 
@@ -112,6 +112,15 @@ class DiscoveryCatalogTests(unittest.TestCase):
         self.assertEqual(result["source_count"], 0)
         self.assertEqual(result["catalogs"][0]["decisions"], {"deferred": 1})
         self.assertEqual(result["catalogs"][0]["entry_count"], 1)
+
+    def test_unmapped_catalog_decision_in_a_custom_registry_keeps_coverage_incomplete(self):
+        self.snapshot["entries"][0]["decision"].update(status="included", case_ids=["missing-case"])
+        self.save()
+        coverage = source_coverage({}, self.path)
+        self.assertEqual(coverage["unmapped_catalog_cases"], ["missing-case"])
+        self.assertFalse(coverage["coverage_complete"])
+        with self.assertRaisesRegex(ValueError, "missing-case"):
+            validate_coverage({}, self.path)
 
     def test_new_changed_and_missing_records_are_distinct(self):
         result = self.check(

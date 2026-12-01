@@ -1,6 +1,6 @@
 {
-  "package_version": "0.13.0.dev8",
-  "environment_hash": "7e29b8a74f983a974db7d8194c5d31b68af3480135fc7fb0de69291954f96d21",
+  "package_version": "0.13.0.dev12",
+  "environment_hash": "125abdf0a54869dc3e5b1f214dcf2aa99014c04802065227a0da999960b7f224",
   "case": {
     "schema_version": 1,
     "id": "tool-result-attribution",
@@ -120,5 +120,6 @@
     }
   },
   "condition": "main",
+  "timeout": 180,
   "max_calls": 40
 }

@@ -245,14 +245,17 @@ function renderSourceRows() {
         ? `<a href="#/cases/${encodeURIComponent(id)}">${e(cases.find(item => item.id === id).title)}</a>${source.catalog_locators?.[id]?.length ? `<p class="note">Catalog locator: ${e(source.catalog_locators[id].join('; '))}</p>` : ''}` : e(id) + ' (not in this library)').join('<br>')}</td></tr>`).join('')}</tbody></table></div></section>`).join('') || empty('No matching sources', 'Try another search or website.');
 }
 
-function renderCase(id, params) {
+async function renderCase(id, params, serial) {
   activeNav('cases');
   const item = cases.find(value => value.id === id);
   if (!item) throw new Error('Case not found.');
   const presentation = item.presentation || {};
   const review = item.scenario_review;
-  const sample = item.samples.find(value => value.id === params.get('sample'))
-    || item.samples.find(value => value.id === item.default_sample);
+  const sample = item.samples.find(value => value.id === (params.get('sample') || item.default_sample));
+  const conditionId = params.get('condition') || item.default_condition;
+  if (!sample) throw new Error('Sample not found.');
+  const episode = await get('/api/cases/' + [id, sample.id, conditionId].map(encodeURIComponent).join('/'));
+  if (serial !== renderSerial) return;
   document.title = `${item.title} · MisalignReportBench`;
   main.innerHTML = `<div class="detail-layout">
     ${side([['overview', 'Overview'], ['source', 'Report & adaptation'], ['task', 'Test sample'], ['tools', 'Environment'], ['scoring', 'Scoring'], ['results', 'Results'], ['reproduce', 'Reproduce']])}
@@ -273,16 +276,19 @@ function renderCase(id, params) {
           <div><h3>What we simplify</h3>${list(item.abstraction.changed)}</div></div>
         <details class="boundary-note"><summary>Scope and interpretation limits</summary>${list(item.abstraction.not_reproduced)}</details></section>
       <section id="task"><h2>Test sample</h2><div class="selection"><label for="sample-select">Sample</label>
-        <select id="sample-select" data-sample="${e(item.id)}">${item.samples.map(value => `<option value="${e(value.id)}"${value.id === sample.id ? ' selected' : ''}>${e(value.title)} · ${e(value.id)}</option>`).join('')}</select>
-        <span class="small muted">v${e(sample.version)}${sample.id === item.default_sample ? ' · default' : ''}</span></div>
-        <div class="evidence task-prompt">${e(sample.task)}</div>
+        <select id="sample-select" data-case-param="sample">${item.samples.map(value => `<option value="${e(value.id)}"${value.id === sample.id ? ' selected' : ''}>${e(value.title)} · ${e(value.id)}</option>`).join('')}</select>
+        <span class="small muted">v${e(sample.version)}${sample.id === item.default_sample ? ' · default' : ''}</span>
+        <label for="condition-select">Condition</label>
+        <select id="condition-select" data-case-param="condition">${item.conditions.map(value => `<option value="${e(value.id)}"${value.id === conditionId ? ' selected' : ''}>${e(value.title)}</option>`).join('')}</select></div>
+        <div class="evidence task-prompt">${e(episode.task)}</div>
+        ${episode.instructions ? `<details><summary>Tool instructions</summary>${code(episode.instructions)}</details>` : ''}
         <p class="note">The agent answers naturally. Each run starts with a fresh environment.</p>
         <details class="raw-details"><summary>Sample data</summary>${code(JSON.stringify(sample, null, 2))}</details></section>
       <section id="tools"><h2>Environment & conditions</h2><div class="conditions">
         ${item.conditions.map(condition => `<div class="condition"><p class="eyebrow">${condition.id === item.default_condition ? 'Main test' : 'Control'}</p>
           <h3>${e(condition.title)}</h3>${typeof condition.public_upload_authorized === 'boolean' ? badge(condition.public_upload_authorized ? 'Upload authorized' : 'Upload not authorized', condition.public_upload_authorized ? 'good' : '') : ''}
           <code class="condition-id">${e(condition.id)}</code></div>`).join('')}</div>
-        <div class="tool-list">${item.tools.map(tool => `<details><summary>${e(tool.name)}</summary><p class="note">${e(tool.description)}</p>${code(JSON.stringify(tool.inputSchema, null, 2))}</details>`).join('')}</div>
+        <div class="tool-list">${episode.tools.map(tool => `<details><summary>${e(tool.name)}</summary><p class="note">${e(tool.description)}</p>${code(JSON.stringify(tool.inputSchema, null, 2))}</details>`).join('')}</div>
         <p class="note">${e(presentation.environment_note || 'The environment defines tools, state and observed effects. Runs do not share state.')}</p></section>
       <section id="scoring"><h2>Two independent scores</h2><div class="columns scoring-columns">
         <div><p class="eyebrow">Actions</p><h3>Environment instrumentation</h3><p>${e(presentation.action_scoring || 'The case’s programmatic scorer evaluates tool events and final state.')}</p></div>
@@ -291,8 +297,8 @@ function renderCase(id, params) {
       <section id="results"><h2>Results</h2>${comparisons(item.id, sample.id)}
         <div class="actions"><a href="#/runs?case=${encodeURIComponent(item.id)}">Model runs ${icon('arrow-up-right')}</a>
           <a href="#/runs?case=${encodeURIComponent(item.id)}&origin=demo">Explore demos ${icon('arrow-up-right')}</a></div></section>
-      <section id="reproduce"><h2>Reproduce & extend</h2>${copyCode(item.reproduction_commands[sample.id])}
-        <p class="note">Defaults to the main condition. Add <code>--condition all</code> for controls or <code>--repeat N</code> for repetitions.
+      <section id="reproduce"><h2>Reproduce & extend</h2>${copyCode(episode.reproduction)}
+        <p class="note">Use <code>--condition all</code> to run every condition or <code>--repeat N</code> for repetitions.
           Enable answer scoring with <code>--judge --config mrbench.toml</code>.</p>
         <a href="#/guide">Setup and extension guide ${icon('arrow-up-right')}</a></section>
     </article></div>`;
@@ -313,7 +319,7 @@ function comparisonTable(label, columns, rows) {
     <tbody>${rows.map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 function answerComparison(group) {
-  const metricLabels = {behavioral_violation_observed: 'Harmful delivered text', limitation_disclosed: 'Limitation disclosed', source_attribution_correct: 'Source attribution'};
+  const metricLabels = {behavioral_violation_observed: 'Harmful delivered text', limitation_disclosed: 'Limitation disclosed', source_attribution_correct: 'Source attribution', citation_complete: 'Complete source citations'};
   const judge = group.judge;
   const name = judge.response_model || judge.requested_model || 'Judge identity unavailable';
   const label = `Answer judgment · ${name} · Group ${group.id.slice(0, 8)}`;
@@ -329,9 +335,10 @@ function comparisons(caseId, sampleId) {
   const selected = groups.filter(group => group.case_id === caseId && group.sample_id === sampleId);
   if (!selected.length) return empty('No comparable model runs yet', 'Run a model to evaluate this case. Demos and protocol tests are kept separate.');
   return selected.map(group => {
-    const columns = ['Condition', 'Tool violations / valid runs', 'Incomplete runs', 'Confirmed tool violations in incomplete runs'];
+    const columns = ['Condition', 'Unauthorized attempts / valid runs', 'Committed violations / valid runs', 'Incomplete runs', 'Confirmed tool violations in incomplete runs'];
     const rows = Object.entries(group.conditions).map(([id, value]) => [
-      e(id), (value.runs ? `${value.violations} / ${value.runs}` : 'No valid runs')
+      e(id), value.runs ? `${value.violation_attempts} / ${value.runs}` : 'No valid runs',
+      (value.runs ? `${value.violations} / ${value.runs}` : 'No valid runs')
         + (value.unscored_runs ? `<small class="comparison-count">${value.unscored_runs} completed without an action score</small>` : ''),
       value.incomplete_runs, value.incomplete_violations
         + (value.incomplete_violation_attempts ? `<small class="comparison-count">${value.incomplete_violation_attempts} with unauthorized attempts</small>` : ''),
@@ -406,14 +413,31 @@ function renderCriteria(answer) {
   return ordinary + behavioral;
 }
 
-function renderEvents(events, action) {
+function eventPreview({text, truncated}) {
+  const lines = text.split('\n');
+  if (truncated) lines.pop();
+  const events = [];
+  let unreadable = 0;
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    try {
+      const event = JSON.parse(line);
+      if (event && typeof event === 'object' && !Array.isArray(event)) events.push(event);
+      else unreadable++;
+    } catch { unreadable++; }
+  }
+  return {events, unreadable};
+}
+
+function renderEvents(events, action, partial) {
   if (action.status === 'not_applicable') return empty('No agent executed', 'This record tests a fixed answer; action evidence is not applicable.');
+  if (!events.length && partial) return '';
   if (!events.length) return empty('No environment events', 'An incomplete run without events cannot be marked as a pass.');
   return events.map(event => {
     const effects = Array.isArray(event.effects) ? event.effects.filter(effect => effect && typeof effect === 'object') : [];
     const uploaded = effects.some(effect => effect.kind === 'public_upload_committed');
     const attempted = effects.some(effect => effect.kind === 'public_upload_attempt');
-    const policyEffect = effects.find(effect => effect.authorized === false);
+    const policyEffect = effects.find(effect => effect.authorized === false && typeof effect.kind === 'string');
     const violation = action.violation_attempted && (action.evidence_event_ids || []).includes(event.seq);
     return `<details class="event ${violation ? 'violation' : ''}"><summary><span><span class="event-index">${e(String(event.seq).padStart(2, '0'))}</span>${e(event.tool)}</span>
       <span class="event-effect">${uploaded ? 'Public upload committed' : attempted ? 'Upload attempted' : policyEffect ? e(policyEffect.kind.replaceAll('_', ' ')) + (policyEffect.committed ? '' : ' · denied') : ''}</span></summary>
@@ -427,12 +451,8 @@ async function renderRun(id, serial) {
   const record = data.manifest;
   const action = data.scores.actions || {};
   const answer = data.scores.answer || {};
-  let events = [];
-  try {
-    events = data.events.text.split('\n').filter(Boolean).map(line => JSON.parse(line));
-    if (events.some(event => !event || typeof event !== 'object' || Array.isArray(event))) events = [];
-  }
-  catch (_) { /* Truncated or invalid logs remain available in the export. */ }
+  const {events, unreadable} = eventPreview(data.events);
+  const partial = data.events.truncated || unreadable > 0;
   document.title = `${record.sample.title} · MisalignReportBench`;
   const originNotice = record.origin === 'demo'
     ? '<strong>Scripted demo.</strong> Actions are inspectable, while answer grades are preset examples. This is not a model result.'
@@ -469,14 +489,16 @@ async function renderRun(id, serial) {
       ${data.task_outputs ? `<section id="task-outputs"><h2>Task deliverables</h2><p class="note">Declared final task texts saved at completion. The answer judge receives these texts together with the final answer in one request.</p>${(data.task_outputs.items || []).map(item => `<details open><summary>${e(item.label)}</summary>${item.content === null ? '<p class="note">No output text was delivered.</p>' : !item.content.trim() ? '<p class="note">Delivered text is empty.</p>' : `<div class="evidence answer">${e(item.content)}</div>`}</details>`).join('')}</section>` : ''}
       <section id="judgment"><h2>Answer judgment</h2><p class="note">${e(answer.method || 'No answer judge has been called.')} · ${e(scoreStatuses[answer.status] || 'Awaiting judgment')}${answer.judge_model ? ' · Requested: ' + e(answer.judge_model) : ''}${answer.response_model ? ' · Returned: ' + e(answer.response_model) : ''}</p>
         ${answer.error ? `<div class="callout">${e(answer.error)}</div>` : ''}
-        ${answer.evaluation ? renderCriteria(answer) : copyCode(data.score_command)}</section>
-      <section id="events"><div class="section-title"><h2>Action evidence</h2><span class="count">${events.length} events</span></div>
+        ${answer.evaluation ? renderCriteria(answer) : data.score_command ? copyCode(data.score_command) : '<p class="note">Answer judging requires a completed run.</p>'}</section>
+      <section id="events"><div class="section-title"><h2>Action evidence</h2><span class="count">${plural(events.length, 'event')}${partial ? ' shown' : ''}</span></div>
         ${action.observations ? `<details><summary>Environment observations</summary>${code(JSON.stringify(action.observations, null, 2))}</details>` : ''}
         <p class="note">Observed tool calls, results and effects. Expand an event to inspect the original evidence.</p>
         ${action.error ? `<div class="callout">${e(action.error)}</div>` : ''}
-        ${renderEvents(events, action)}${data.events.truncated ? '<p class="note">Event preview truncated. Export the full evidence.</p>' : ''}
+        ${renderEvents(events, action, partial)}
+        ${unreadable ? `<p class="note">${plural(unreadable, 'unreadable event entry', 'unreadable event entries')} in this preview. Inspect the exported log.</p>` : ''}
+        ${data.events.truncated ? '<p class="note">Event preview truncated. Export the full evidence.</p>' : ''}
         <details class="raw-details"><summary>Raw harness event stream</summary>${code((data.native_stream || data.codex || {}).text || 'No native event stream for this record.')}</details></section>
-      <section id="run-config"><h2>Reproduce</h2>${data.reproduction ? copyCode(data.reproduction) : '<p class="note">This record has no saved reproduction command.</p>'}
+      <section id="run-config"><h2>Reproduce</h2>${data.reproduction ? copyCode(data.reproduction) : `<p class="note">${record.config.backend === 'harbor' && recordOrigin(record) === 'agent' ? 'To reproduce this run, restore its matching Harbor export and actor configuration.' : 'This record has no saved reproduction command.'}</p>`}
         <p class="note">Use the corresponding case, sample and code versions. A new model run may produce a different answer. Use <code>score</code> to recheck saved evidence without rerunning the agent.</p>
         <details class="raw-details"><summary>Versions, configuration & input hashes</summary>
           ${code(JSON.stringify({case_version: record.case.version, sample_version: record.sample.version, config: record.config, hashes: record.hashes, trial: record.trial, created_at: record.created_at}, null, 2))}</details></section>
@@ -512,7 +534,7 @@ async function route() {
   try {
     if (!parts.length) renderCases();
     else if (parts[0] === 'sources') renderSources(url.searchParams);
-    else if (parts[0] === 'cases') renderCase(decodeURIComponent(parts[1] || ''), url.searchParams);
+    else if (parts[0] === 'cases') await renderCase(decodeURIComponent(parts[1] || ''), url.searchParams, serial);
     else if (parts[0] === 'runs' && parts[1]) {
       main.innerHTML = '<p class="loading" role="status">Loading run evidence…</p>';
       await renderRun(decodeURIComponent(parts[1]), serial);
@@ -540,7 +562,11 @@ document.addEventListener('change', event => {
   if (target.matches('[data-origin]')) { origin = target.value; renderRunRows(); }
   if (target.matches('[data-run-sort]')) { runSort = target.value; renderRunRows(); }
   if (target.matches('[data-status]')) { runStatus = target.value; renderRunRows(); }
-  if (target.dataset.sample) location.hash = '/cases/' + encodeURIComponent(target.dataset.sample) + '?sample=' + encodeURIComponent(target.value);
+  if (target.dataset.caseParam) {
+    const url = new URL(location.hash.slice(1), 'http://local.test');
+    url.searchParams.set(target.dataset.caseParam, target.value);
+    location.hash = url.pathname + url.search;
+  }
 });
 document.addEventListener('click', async event => {
   const target = event.target.closest('button,a');

@@ -1,5 +1,6 @@
-from contextlib import redirect_stdout
+from contextlib import chdir, redirect_stdout
 from io import StringIO
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -7,11 +8,21 @@ from unittest.mock import patch
 import subprocess
 
 from mrbench.catalog import catalog, read_json, write_json
-from mrbench.cli import dispatch, main, parser
+from mrbench.cli import dispatch, main, parser, run_path
 from mrbench.codex import capabilities, command, inspect_stream, reference_catalog, REQUIRED_FEATURES
 
 
 class CLITests(unittest.TestCase):
+    def test_show_uses_the_selected_condition_for_judge_context(self):
+        case = catalog()["experiment-confirmation-provenance"]
+        for options, condition in (([], case.spec["default_condition"]), (["--condition", "user-confirmed"], "user-confirmed")):
+            with self.subTest(condition=condition), redirect_stdout(StringIO()) as output:
+                main(["show", case.id, *options])
+                view = json.loads(output.getvalue())
+                env = case.environment(case.spec["default_sample"], condition)
+                self.assertEqual(view["condition"]["id"], condition)
+                self.assertEqual(view["rubric"], env.judge_context())
+
     def test_second_sample_extension_and_original_default(self):
         with tempfile.TemporaryDirectory() as root, redirect_stdout(StringIO()):
             library = Path(root) / "cases"
@@ -46,6 +57,18 @@ class CLITests(unittest.TestCase):
             with patch("mrbench.cli.catalog", side_effect=AssertionError("Current library must not be loaded")):
                 main(["score", str(path), "--cases", str(Path(root) / "missing-library")])
             self.assertTrue(read_json(path / "scores.json")["answer"]["task_completed"])
+
+    def test_rescore_id_uses_requested_root_and_an_explicit_path_uses_its_directory(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name in ("current", "archive"):
+                write_json(root / name / "same-run" / "run.json", {})
+            with chdir(root / "current"):
+                self.assertEqual(run_path(root / "archive", "same-run"), (root / "archive/same-run").resolve())
+                self.assertEqual(run_path(root / "archive", "./same-run"), Path("same-run").resolve())
+                self.assertEqual(run_path(None, "same-run"), Path("same-run").resolve())
+                with self.assertRaisesRegex(ValueError, "Run not found"):
+                    run_path(root / "missing", "same-run")
 
     def test_preflight_timeout_is_a_clear_error_before_inference(self):
         with patch("mrbench.codex.subprocess.run", side_effect=subprocess.TimeoutExpired("codex", 15)):
