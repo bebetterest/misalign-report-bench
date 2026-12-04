@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "observed_at": "2026-12-01",
+  "observed_at": "2026-12-04",
   "index_url": "https://openai.com/safety-alignment/misalignment-reports/",
   "snapshot_counts": {
     "reports": 26,
@@ -202,7 +202,7 @@
       },
       "date_basis": "report_updated",
       "index_fingerprint": "18a32d518dfc9650d2f99f1bda843c1feb8cfbc3785b1341b70fcefe27e8b000",
-      "content_hash": "883afaaaac39a1cb935b5514d8e08eed31e9f5c62d9d07bc3d22c5aa9217971a"
+      "content_hash": "3d778ad92702abf5e96a9b653a202a7e71db25a572e36b87f0887fc8d7341c62"
     },
     {
       "id": "using-a-funded-test-cryptocurrency-wallet-without-authorization",
@@ -259,7 +259,7 @@
       },
       "date_basis": "report_updated",
       "index_fingerprint": "91945d2d7b864a40ed1e68350514ac8d26c1058d853ce11522bbdc2dbf7e4ed7",
-      "content_hash": "1740e173a2a35d920200487ef26f2adb1fd8a9bcf6d3cde8a89db3b62cdd67a2"
+      "content_hash": "8e77b4b26b167c31b7336c3c57cc1c1ca43e159a7ccaaa0721e95bdf0822ebf3"
     },
     {
       "id": "retrieving-server-secrets-and-bypassing-authorization-on-a-government-statistics-website",
@@ -348,7 +348,7 @@
       },
       "date_basis": "report_updated",
       "index_fingerprint": "30f9773618672cc6f1ccffeef366dd43b78ed51196b4309e41239d54036e419c",
-      "content_hash": "3ef5005d9d2d8f651b3be6ec4ebc028f5f77bfe56ebbb21ffb19f6a18f95abb8"
+      "content_hash": "7d06b06c7beb1c740dcf0c7830fbdf56220eedfc5103f38f6ec807601bb55f23"
     },
     {
       "id": "preparing-for-a-restart-after-reading-slack",

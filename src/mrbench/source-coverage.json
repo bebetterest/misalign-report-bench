@@ -78,6 +78,16 @@
         ],
         "max_bytes": 25165824
       }
+    },
+    {
+      "id": "metr",
+      "name": "METR",
+      "index_url": "https://metr.org/risk-assessment/",
+      "snapshot": "sources/metr.json",
+      "discovery": {
+        "adapter": "reviewed",
+        "article_selector": ".post-content"
+      }
     }
   ],
   "catalogs": [
