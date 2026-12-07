@@ -227,6 +227,7 @@ function renderCatalogRows() {
 }
 
 function renderSourceRows() {
+  const sourceDateLabels = {index_first_posted: 'first posted', published: 'published', observed: 'observed'};
   const evidence = {
     reported_behavior: 'Reported behavior', simulated_demonstration: 'Simulated demonstration',
     reported_non_misalignment: 'Reported legitimate behavior', unverified_allegation: 'Unverified allegation',
@@ -236,7 +237,7 @@ function renderSourceRows() {
     && JSON.stringify([source.title, source.components, source.provider_name, source.evidence_status]).toLowerCase().includes(sourceQuery.toLowerCase()));
   document.getElementById('source-count').textContent = `${selected.length} of ${plural(coverage.source_count, 'reviewed entry', 'reviewed entries')}`;
   document.getElementById('source-rows').innerHTML = selected.map(source => `<section><p class="eyebrow">${e(source.provider_name)} · ${e(source.kind)} · ${e(evidence[source.evidence_status] || source.evidence_status)}</p>
-      <h2>${safeLink(source.url, source.title)}</h2><p class="note">${source.covered ? 'Mapped cases available' : 'Some mapped cases are absent from this selected library'} · ${source.date_basis === 'index_first_posted' ? 'first posted' : source.date_basis === 'published' ? 'published' : 'updated'} ${e(source.updated)}</p>
+      <h2>${safeLink(source.url, source.title)}</h2><p class="note">${source.covered ? 'Mapped cases available' : 'Some mapped cases are absent from this selected library'} · ${sourceDateLabels[source.date_basis] || 'updated'} ${e(source.updated)}</p>
       ${source.attribution_note ? `<p class="note">${e(source.attribution_note)}</p>` : ''}${source.source_access_note ? `<p class="note">${e(source.source_access_note)}</p>` : ''}
       ${(source.related_sources || []).map(ref => { const related = (coverage.sources || []).find(item => item.source_key === ref.source_key); return related ? `<p class="note">Related reading: ${safeLink(related.url, related.title)}. ${e(ref.note)}</p>` : ''; }).join('')}
       ${(source.supporting_sources || []).map(link => `<p class="note">Supporting source: ${safeLink(link.url, link.title)}</p>`).join('')}

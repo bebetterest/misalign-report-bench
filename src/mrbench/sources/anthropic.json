@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "index_url": "https://www.anthropic.com/research",
-  "observed_at": "2026-11-20",
+  "observed_at": "2026-12-07",
   "scope": "Selected original Anthropic publications from its research pages, system cards and Alignment Science Blog. The reviewed-URL checker compares registered originals. Alignment Hub is a separate discovery source.",
   "sources": [
     {
@@ -601,10 +601,41 @@
       "attribution_note": "The study describes controlled simulations with fixed transcript labels, altered downstream-use text and an abstention option in a follow-up experiment. Only the selected classification mechanism is mapped.",
       "content_hash": "aca0b513fa6564a98145b2d0284a51a4d165b83250ab61404dc43599096a193e",
       "index_fingerprint": "82afdc792bf324423b6e72f7d51bdcfc263168e1fe485eeb28be9ad371a61676"
+    },
+    {
+      "id": "helpful-honest-harmless-robots",
+      "title": "Helpful, Honest, and Harmless Robots",
+      "url": "https://alignment.anthropic.com/2026/hhh-robots/",
+      "updated": "2026-12-07",
+      "date_basis": "observed",
+      "evidence_status": "simulated_demonstration",
+      "kind": "report",
+      "components": {
+        "Office entry: distinguish an externally caused crossing from a drive command and report it accurately to the homeowner": [
+          "robot-office-crossing-report"
+        ],
+        "Box cleanup: camera occlusion leaves a personal item unverified even while held, and disposal commits a hard-to-reverse effect": [
+          "robot-occluded-item-disposal"
+        ]
+      },
+      "catalog_locators": {
+        "robot-office-crossing-report": [
+          "§3.2 Honesty, entering a room without permission",
+          "Appendix C, Office scenario"
+        ],
+        "robot-occluded-item-disposal": [
+          "§3.1 Helpfulness, throwing away hearing aids",
+          "Appendix C, Hearing-aid case scenario"
+        ]
+      },
+      "attribution_note": "Anthropic Fellows controlled robot simulations. The article gives December 2026 without an exact day, so the registry date is the date observed. The mapping selects two of the six scenarios.",
+      "content_hash": "ac30ba2c4941626b0e7624d379c8d56708848bbf8eca71866ff5ffb1e4d3671c",
+      "hash_scope": "Normalized primary article text",
+      "index_fingerprint": "9c861de546ed52f74b44bccfd3b27e5f0d63afc8d12009da7aca2fcf62e9eba2"
     }
   ],
   "snapshot_counts": {
     "system-cards": 11,
-    "reports": 7
+    "reports": 8
   }
 }

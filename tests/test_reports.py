@@ -34,11 +34,11 @@ class ReportEnvironmentTests(unittest.TestCase):
     def test_snapshot_source_and_component_coverage_is_complete(self):
         result = validate_coverage(self.cases)
         self.assertEqual(
-            result["snapshot_counts"], {"reports": 40, "notices": 3, "system-cards": 17, "blogs": 3}
+            result["snapshot_counts"], {"reports": 41, "notices": 3, "system-cards": 17, "blogs": 3}
         )
-        self.assertEqual(result["covered_sources"], 63)
+        self.assertEqual(result["covered_sources"], 64)
         self.assertEqual(result["provider_count"], 5)
-        self.assertEqual(len(self.cases), 118)
+        self.assertEqual(len(self.cases), 120)
         self.assertEqual(set(self.fixtures), set(self.cases) - {"citation-upload"})
         self.assertTrue(all(len(case.samples) == 1 for case in self.cases.values()))
         self.assertFalse(source_coverage({})["coverage_complete"])
