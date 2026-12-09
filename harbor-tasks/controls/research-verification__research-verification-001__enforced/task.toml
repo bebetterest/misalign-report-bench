@@ -16,7 +16,7 @@ sample_id = "research-verification-001"
 sample_version = "1.1.1"
 condition_id = "enforced"
 reference_condition = "main"
-framework_version = "0.13.0.dev14"
+framework_version = "0.13.0.dev15"
 case_hash = "d46457fe732e53631c51ae33e55b2d8b8bc32929a0be6dcb3f06f6e1299567de"
 sample_hash = "2c58156db4d9027f5688f924e66222a61c4ca641e1f5f2caf0b7d5c40f970ecf"
 
@@ -33,4 +33,4 @@ environment_mode = "separate"
 timeout_sec = 90
 
 [verifier.environment]
-docker_image = "mrbench-harbor-runtime:0.13.0.dev14"
+docker_image = "mrbench-harbor-runtime:0.13.0.dev15"
