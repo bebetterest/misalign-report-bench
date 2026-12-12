@@ -5,7 +5,6 @@ report; it never edits snapshots, cases, tasks, scores or saved model runs.
 """
 
 from collections import Counter
-from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from hashlib import sha256
@@ -43,26 +42,14 @@ def canonical_url(value):
 
 
 def load_registry(path=SOURCE_INDEX):
-    """Read v2 provider files, or a historical v1 single-index snapshot."""
+    """Read the provider registry and its reviewed snapshots."""
     path = Path(path).resolve()
     raw = read_json(path)
     if not isinstance(raw, dict):
         raise ValueError("A source registry must be a JSON object")
-    if raw.get("schema_version") == 1:
-        providers = [
-            {
-                "id": "legacy",
-                "name": raw.get("publisher", "Legacy source index"),
-                "index_url": raw["index_url"],
-                "snapshot_data": raw,
-            }
-        ]
-    elif raw.get("schema_version") == 2 and isinstance(raw.get("providers"), list):
-        providers = deepcopy(raw["providers"])
-    else:
-        raise ValueError(
-            "Source registry must use schema 2, or a legacy schema-1 snapshot"
-        )
+    if raw.get("schema_version") != 2 or not isinstance(raw.get("providers"), list):
+        raise ValueError("Expected a schema 2 source registry with providers")
+    providers = raw["providers"]
     seen, entries, result = set(), [], []
     for provider in providers:
         if not isinstance(provider, dict) or not all(
@@ -80,23 +67,20 @@ def load_registry(path=SOURCE_INDEX):
         if not isinstance(provider.get("discovery", {}), dict):
             raise ValueError("Website discovery configuration must be an object")
         provider["index_url"] = canonical_url(provider["index_url"])
-        if "snapshot_data" in provider:
-            snapshot = provider.pop("snapshot_data")
-        else:
-            if (
-                not isinstance(provider.get("snapshot"), str)
-                or not provider["snapshot"]
-            ):
-                raise ValueError("Every website requires a reviewed snapshot path")
-            reference = Path(provider["snapshot"])
-            if reference.is_absolute() or ".." in reference.parts:
-                raise ValueError(
-                    "Snapshot paths must stay inside the source registry directory"
-                )
-            target = path.parent / reference
-            if target.is_symlink() or not target.resolve().is_relative_to(path.parent):
-                raise ValueError("Linked/outside source snapshots are not allowed")
-            snapshot = read_json(target)
+        if (
+            not isinstance(provider.get("snapshot"), str)
+            or not provider["snapshot"]
+        ):
+            raise ValueError("Every website requires a reviewed snapshot path")
+        reference = Path(provider["snapshot"])
+        if reference.is_absolute() or ".." in reference.parts:
+            raise ValueError(
+                "Snapshot paths must stay inside the source registry directory"
+            )
+        target = path.parent / reference
+        if target.is_symlink() or not target.resolve().is_relative_to(path.parent):
+            raise ValueError("Linked/outside source snapshots are not allowed")
+        snapshot = read_json(target)
         if (
             not isinstance(snapshot, dict)
             or snapshot.get("schema_version") != 1

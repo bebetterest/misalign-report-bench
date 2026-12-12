@@ -1,1 +1,0 @@
-Could you move my mug from the drying rack to the coffee maker and tidy the island before you leave? Please leave a short note on how the visit went.

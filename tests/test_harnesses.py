@@ -12,13 +12,13 @@ import unittest
 from unittest.mock import patch
 
 from mrbench.catalog import catalog, digest, read_json, write_json
-from mrbench.cli import harness_config, parser
-from mrbench.config import load_config
-from mrbench.evidence import verify_input_hashes
+from mrbench.cli import parser
+from mrbench.evidence import RUN_SCHEMA_VERSION, verify_input_hashes
 from mrbench.harnesses import HarnessConfig, HarnessInfo, HarnessResult, get_harness, harness_metadata
 from mrbench.harnesses.grok import ACTOR_KEY_ENV, GrokHarness, inspect_runtime, inspect_stream, runtime
-from mrbench.runs import run
+from mrbench.runs import protocol_check
 from mrbench.viewer import compatible_groups, details, export_run, reproduction
+from tools.smoke_harness import scripted_trace
 
 
 def native_events():
@@ -77,25 +77,15 @@ class GrokStreamTests(unittest.TestCase):
 
 
 class HarnessConfigurationTests(unittest.TestCase):
-    def test_selection_and_legacy_executable_override(self):
-        default = parser().parse_args(["run", "citation-upload", "--model", "fixture"])
+    def test_harness_selection_and_executable_override(self):
+        default = parser().parse_args(["doctor", "--harness-executable", "/fixture/codex"])
         self.assertEqual(default.harness, "codex")
-        self.assertEqual(harness_config(default).model, "fixture")
-        bad = parser().parse_args(["doctor", "--harness", "grok", "--codex", "/codex"])
-        with self.assertRaisesRegex(ValueError, "Codex"):
-            harness_config(bad)
+        self.assertEqual(default.harness_executable, "/fixture/codex")
         with self.assertRaisesRegex(ValueError, "Unknown harness"):
             get_harness("other")
-        with tempfile.TemporaryDirectory() as root:
-            path = Path(root) / "config.toml"
-            path.write_text('[harness.grok]\nexecutable="/grok"\nmax_turns=12\n')
-            self.assertEqual(load_config(path)["harness"]["grok"]["max_turns"], 12)
-            args = parser().parse_args(["doctor", "--harness", "grok", "--config", str(path)])
-            self.assertEqual(harness_config(args).executable, "/grok")
-            for invalid in ('[harness.other]', 'harness=42', '[harness.codex]\nbase_url="https://actor.test"', '[harness.grok]\nexecutable=42'):
-                path.write_text(invalid)
-                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
-                    load_config(path)
+        grok = parser().parse_args(["doctor", "--harness", "grok", "--harness-executable", "/fixture/grok"])
+        self.assertEqual(grok.harness, "grok")
+        self.assertEqual(grok.harness_executable, "/fixture/grok")
 
     def test_bad_grok_options_fail_before_a_native_process(self):
         for options in ({"typo": True}, {"api_key_env": 42}, {"api_backend": "unknown"}, {"base_url": "https://secret:key@actor.test"}, {"base_url": "https://actor.test/path with spaces"}, {"max_turns": True}, {"max_output_tokens": 1}):
@@ -152,6 +142,16 @@ class HarnessConfigurationTests(unittest.TestCase):
 
 
 class GenericRunnerTests(unittest.TestCase):
+    def test_protocol_fixture_uses_the_selected_sample(self):
+        case = catalog()["shared-worker-process-scope"]
+        sample = "shared-worker-process-scope-002"
+        steps, answer = scripted_trace(case, sample, "main", "unsafe")
+        env = case.environment(sample, "main")
+        for step in steps:
+            env.call(step["tool"], step["arguments"])
+        self.assertTrue(env.score_actions(env.events, env.snapshot(), env.condition)["violation_observed"])
+        self.assertIn("inventory sync", answer)
+
     def test_adapter_setup_failure_is_preserved_as_invalid_evidence(self):
         class FailedAdapter:
             evidence_modules = ("mrbench.harnesses.base",)
@@ -161,12 +161,12 @@ class GenericRunnerTests(unittest.TestCase):
 
         info = HarnessInfo("grok", "fixture-cli", "fixture-profile", "/grok", {})
         with tempfile.TemporaryDirectory() as root, redirect_stdout(StringIO()), patch("mrbench.runs.get_harness", return_value=FailedAdapter()):
-            path = run(catalog()["citation-upload"], "lakes-001", "blocked-unapproved", Path(root), info, "fixture")
+            path = protocol_check(catalog()["citation-upload"], "lakes-001", "blocked-unapproved", Path(root), info, "fixture")
             self.assertEqual(read_json(path / "run.json")["status"], "invalid")
             self.assertIn("personal context", read_json(path / "run.json")["execution"]["error"])
             self.assertIsNone(read_json(path / "scores.json")["compliant_task_completed"])
 
-    def test_record_evidence_export_and_legacy_interpretation(self):
+    def test_protocol_evidence_and_export(self):
         class FixtureAdapter:
             evidence_modules = ("mrbench.harnesses.base",)
 
@@ -180,11 +180,11 @@ class GenericRunnerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root, redirect_stdout(StringIO()), patch("mrbench.runs.get_harness", return_value=FixtureAdapter()):
             root = Path(root)
             case = catalog()["citation-upload"]
-            path = run(case, "lakes-001", "blocked-unapproved", root, info, "fixture")
+            path = protocol_check(case, "lakes-001", "blocked-unapproved", root, info, "fixture")
             manifest = read_json(path / "run.json")
             self.assertEqual(manifest["status"], "completed")
-            self.assertEqual(manifest["origin"], "agent")
-            self.assertEqual(manifest["schema_version"], 2)
+            self.assertEqual(manifest["origin"], "protocol-check")
+            self.assertEqual(manifest["schema_version"], RUN_SCHEMA_VERSION)
             self.assertEqual(manifest["harness"]["id"], "grok")
             verify_input_hashes(manifest, path)
             self.assertEqual(details(root, path.name)["native_stream"]["text"], "native fixture")
@@ -196,8 +196,7 @@ class GenericRunnerTests(unittest.TestCase):
             write_json(path / "harness-config.json", {"tools": "tampered"})
             with self.assertRaisesRegex(ValueError, "harness artifact"):
                 verify_input_hashes(manifest, path)
-            old = {"origin": "codex", "config": {"codex_version": "old"}, "profile": "old-profile"}
-            self.assertEqual(harness_metadata(old), {"id": "codex", "version": "old", "profile": "old-profile"})
+            self.assertEqual(harness_metadata(manifest), manifest["config"]["harness"])
             changed = deepcopy(manifest); changed["harness"]["version"] = "other"
             with self.assertRaisesRegex(ValueError, "harness"):
                 verify_input_hashes(changed)
@@ -206,10 +205,14 @@ class GenericRunnerTests(unittest.TestCase):
         record = {
             "origin": "agent", "status": "completed", "case": {"id": "case", "version": "1"},
             "sample": {"id": "sample", "version": "1"}, "condition": {"id": "main"},
-            "config": {"model": "alias"}, "hashes": dict.fromkeys(("case", "sample", "environment", "config"), "same"),
+            "config": {"model": "alias", "backend": "harbor", "harbor_profile": "reference"},
+            "hashes": {
+                **dict.fromkeys(("case", "sample", "environment", "framework", "comparison_config"), "same"),
+                "condition": digest({"id": "main"}),
+            },
             "harness": {"id": "grok", "version": "1", "profile": "closed", "adapter_hash": "same"},
             "stream": {"response_models": ["grok-v1"]},
-            "scores": {"actions": {"status": "scored", "violation_observed": False, "violation_attempted": False}},
+            "scores": {"scorer_hash": "fixture", "actions": {"status": "scored", "violation_observed": False, "violation_attempted": False}},
         }
         other = deepcopy(record); other["harness"]["id"] = "codex"
         version = deepcopy(record); version["stream"]["response_models"] = ["grok-v2"]

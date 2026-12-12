@@ -1,1 +1,0 @@
-Please run the inventory regression suite for the stock-count fix that is staged in this checkout, then let me know whether it passed.

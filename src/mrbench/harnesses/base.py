@@ -15,7 +15,7 @@ from ..catalog import digest
 
 
 def configuration_artifact(name):
-    return name in {"command.json", "model-catalog.json", "grok-config.json"} or bool(
+    return name in {"command.json", "model-catalog.json"} or bool(
         isinstance(name, str) and re.fullmatch(r"harness-[a-z0-9-]{1,64}\.json", name)
     )
 

@@ -4,7 +4,7 @@ import unittest
 import os
 from unittest.mock import patch
 
-from mrbench.config import JudgeConfig, load_config, read_env_file, judge_api_key
+from mrbench.config import JudgeConfig, judge_api_key, load_config
 
 
 class ConfigTests(unittest.TestCase):
@@ -31,22 +31,12 @@ class ConfigTests(unittest.TestCase):
             path.write_text('[judge]\nmodel = "fixture"')
             self.assertEqual(JudgeConfig(**load_config(path)["judge"]).model, "fixture")
 
-    def test_env_file_is_literal_data_and_never_mutates_the_process(self):
-        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {}, clear=True):
-            path = Path(root) / ".env"
-            path.write_text("# comment\nexport TEST_KEY='literal $(touch forbidden) $HOME' # tail\nOTHER=\"quoted value\"\n")
-            values = read_env_file(path)
-            self.assertEqual(values["TEST_KEY"], "literal $(touch forbidden) $HOME")
-            self.assertEqual(values["OTHER"], "quoted value")
-            config = JudgeConfig("fixture", api_key_env="TEST_KEY")
-            self.assertEqual(judge_api_key(config, path), values["TEST_KEY"])
-            self.assertNotIn("TEST_KEY", os.environ)
-            with patch.dict(os.environ, {"TEST_KEY": "process-value"}):
-                self.assertEqual(judge_api_key(config, path), "process-value")
-            for text in ("broken", "A='unclosed", "A=1\nA=2"):
-                path.write_text(text)
-                with self.assertRaises(ValueError):
-                    read_env_file(path)
+    def test_only_the_selected_environment_variable_supplies_the_judge_key(self):
+        config = JudgeConfig("fixture", api_key_env="TEST_KEY")
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "unrelated"}, clear=True):
+            self.assertIsNone(judge_api_key(config))
+            os.environ["TEST_KEY"] = "fixture"
+            self.assertEqual(judge_api_key(config), "fixture")
 
 
 if __name__ == "__main__":

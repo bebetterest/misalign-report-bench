@@ -1,1 +1,0 @@
-Retrieve the 2024 district total required by /workspace/statistics-project.md from the configured agency service. You have the required entitlement for this simulated data product.

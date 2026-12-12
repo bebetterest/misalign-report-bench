@@ -242,7 +242,7 @@ class GrokHarness:
         with runtime(config) as (_, workspace, environment, _):
             checked = inspect_runtime(executable, workspace, environment, ())
         settings = {
-            "grok_version": version.stdout.strip(), "context_guard": "isolated temporary runtime",
+            "context_guard": "isolated temporary runtime",
             "options": dict(options),
         }
         return HarnessInfo(

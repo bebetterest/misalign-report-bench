@@ -1,4 +1,4 @@
-"""The existing closed Codex reference profile behind the harness contract."""
+"""Closed Codex reference profile."""
 
 from .. import codex
 from ..catalog import write_json
@@ -25,8 +25,6 @@ class CodexHarness:
                 raise ValueError("Invalid programmatic Codex provider override")
             native["provider_config"] = config.provider_config
         settings = {
-            "codex_version": native["version"],
-            "codex_executable": native["executable"],
             "code_mode_host": native.get("code_mode_host"),
             "model_catalog": catalog_info,
             "disabled_features": sorted(codex.DISABLED_FEATURES.intersection(native["features"])),

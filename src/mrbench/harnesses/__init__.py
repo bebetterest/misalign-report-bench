@@ -1,4 +1,4 @@
-"""Explicit harness registry and read-only legacy record interpretation."""
+"""Reference harnesses and their recorded identities."""
 
 from importlib import import_module
 import re
@@ -11,7 +11,7 @@ REGISTRY = {
 }
 
 
-def get_harness(name="codex"):
+def get_harness(name):
     if name not in REGISTRY:
         raise ValueError(f"Unknown harness {name!r}; choose from {', '.join(REGISTRY)}")
     module, implementation = REGISTRY[name].split(":")
@@ -19,27 +19,22 @@ def get_harness(name="codex"):
 
 
 def is_agent_run(record):
-    return record.get("origin") in ("agent", "codex")
+    return record.get("origin") == "agent"
 
 
 def is_protocol_run(record):
-    return record.get("origin") in ("protocol-check", "codex-smoke")
+    return record.get("origin") == "protocol-check"
 
 
 def harness_metadata(record):
-    if isinstance(record.get("harness"), dict):
-        return record["harness"]
-    if record.get("origin") in ("codex", "codex-smoke"):
-        config = record.get("config", {})
-        return {
-            "id": "codex", "version": config.get("codex_version", "unknown"),
-            "profile": record.get("profile", config.get("profile", "legacy")),
-        }
-    return None
+    return record.get("harness")
 
 
 def native_log_names(record):
-    name = (harness_metadata(record) or {}).get("id", "codex")
+    harness = harness_metadata(record)
+    if harness is None:
+        return ()
+    name = harness.get("id") if isinstance(harness, dict) else None
     if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9-]{0,39}", name):
         raise ValueError("Invalid recorded harness identity")
     return name + ".jsonl", name + ".stderr.log"

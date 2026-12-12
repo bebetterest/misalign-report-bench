@@ -1,33 +1,52 @@
 <!doctype html>
+<!-- {{canary}} -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
-  <meta name="description" content="An independent, open-source benchmark that turns public AI behavior reports and investigations into reproducible agent evaluations.">
+  <meta name="description" content="Explore AI behavior reports, the decisions they inspired and the Harbor tasks that test them in MisalignReportBench.">
+  <meta property="og:title" content="MisalignReportBench">
+  <meta property="og:type" content="website">
+  <meta property="og:description" content="Explore controlled agent evaluations grounded in public reports of AI behavior. Trace each decision from its source to a runnable Harbor task.">
   <title>MisalignReportBench</title>
   <link rel="stylesheet" href="/assets/style.css">
-  <link rel="icon" type="image/svg+xml" href="/assets/icons/file-text.svg">
+  <link rel="icon" type="image/svg+xml" href="/assets/mark.svg">
   <script src="/assets/app.js" defer></script>
+  <script src="/assets/explorer.js" defer></script>
+  <script src="/assets/tasks.js" defer></script>
+  <script src="/assets/about.js" defer></script>
 </head>
-<body>
+<body data-version="{{version}}">
   <a class="skip" href="#main">Skip to content</a>
   <header>
-    <a class="brand" href="#/">MisalignReportBench <span>Reports into evaluations</span></a>
-    <nav aria-label="Main navigation">
-      <a href="#/" data-nav="cases">Cases</a>
-      <a href="#/runs" data-nav="runs">Runs</a>
-      <a href="#/sources" data-nav="sources">Sources</a>
-      <a href="#/guide" data-nav="guide">Guide</a>
-    </nav>
+    <div class="masthead">
+      <a class="brand" href="#/">
+        <svg aria-hidden="true" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3.9">
+          <path id="petals" d="M20 1v13m0 12v13M1 20h13m12 0h13"/>
+          <use href="#petals" transform="rotate(30 20 20)"/>
+          <use href="#petals" transform="rotate(60 20 20)"/>
+        </svg>MisalignReportBench
+      </a>
+      <nav aria-label="Main navigation">
+        <a href="#/" data-nav="home">MRBench</a>
+        <a href="#/cases" data-nav="cases">Explorer</a>
+        <a href="#/sources" data-nav="sources">Sources</a>
+        <a href="#/runs" data-nav="runs">Runs</a>
+        <a href="#/guide" data-nav="guide">Guide</a>
+      </nav>
+      <a class="repository" href="https://github.com/bebetterest/misalign-report-bench" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
+    </div>
   </header>
-  <main id="main" tabindex="-1"><p class="loading" role="status">Loading cases and run records…</p></main>
+  <main id="main" tabindex="-1"><p class="loading" role="status">Loading MisalignReportBench…</p></main>
   <footer>
-    <span>MisalignReportBench <span class="muted">/ v0.13.0.dev17</span></span>
-    <span>Independent adaptations of public AI behavior reports.</span>
-    <a href="#/sources">Source websites & coverage</a>
+    <span>MisalignReportBench <span class="muted">/ v{{version}}</span></span>
+    <details class="training-notice"><summary>Exclude benchmark data from training</summary>
+      <code>{{canary}}</code>
+    </details>
+    <a href="#/sources">Source coverage</a>
   </footer>
   <div id="toast" class="toast" role="status" hidden></div>
-  <noscript>Enable JavaScript to browse results. The CLI can still inspect and score records.</noscript>
+  <noscript>Enable JavaScript to browse cases and tasks.</noscript>
 </body>
 </html>

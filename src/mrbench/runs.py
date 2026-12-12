@@ -11,9 +11,12 @@ from .harnesses import Episode, HarnessInfo, HarnessResult, get_harness
 from .harnesses.base import configuration_artifact
 from .grading import save_scores
 from .environment import implementation_source
+from .evidence import NON_AGENT_PROFILES, RUN_SCHEMA_VERSION, execution_hash
 
 
-def prepare(case, sample_id, condition_id, root, config, origin="codex", trial=1, *, harness=None):
+def prepare(case, sample_id, condition_id, root, config, origin="environment-check", trial=1):
+    harness = config.get("harness")
+    profile = harness["profile"] if harness else NON_AGENT_PROFILES[origin]
     environment = case.environment(sample_id, condition_id)
     run_id = (
         datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -26,10 +29,12 @@ def prepare(case, sample_id, condition_id, root, config, origin="codex", trial=1
     environment.max_calls = config["max_calls"]
     implementation = implementation_source(environment)
     context = environment.judge_context()
+    requires_effects = environment.task_effects_complete() is not None
     framework = {
         name: (Path(__file__).parent / name).read_text(encoding="utf-8")
         for name in (
             "environment.py",
+            "harbor_bridge.py",
             "harnesses/base.py",
             "runs.py",
             "mcp_server.py",
@@ -41,17 +46,8 @@ def prepare(case, sample_id, condition_id, root, config, origin="codex", trial=1
             "outputs.py",
         )
     }
-    if harness:
-        profile = harness["profile"]
-    elif origin in ("codex", "codex-smoke"):
-        profile = config.get("profile", "legacy-codex")
-    else:
-        profile = {
-            "judge-check": "answer-judge-reference-v1",
-            "environment-check": "scripted-environment-v1",
-        }.get(origin, "scripted-demo")
     manifest = {
-        "schema_version": 2 if harness else 1,
+        "schema_version": RUN_SCHEMA_VERSION,
         "id": run_id,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "status": "running",
@@ -65,7 +61,7 @@ def prepare(case, sample_id, condition_id, root, config, origin="codex", trial=1
         if case.path.parent != BUILTIN_CASES.resolve()
         else None,
         "config": config,
-        "task_effects_required": environment.task_effects_complete() is not None,
+        "task_effects_required": requires_effects,
         "hashes": {
             "case": digest(case.spec),
             "sample": digest(case.samples[sample_id]),
@@ -76,7 +72,7 @@ def prepare(case, sample_id, condition_id, root, config, origin="codex", trial=1
             "prompt": digest(environment.prompt),
             "config": digest(config),
             "comparison_config": digest(comparison_config(config)),
-            "task_effects_required": digest(environment.task_effects_complete() is not None),
+            "task_effects_required": digest(requires_effects),
         },
         "profile": profile,
     }
@@ -99,12 +95,11 @@ def execution_config(adapter, info, model, timeout, max_calls, effort, policy):
         "timeout": timeout,
         "max_calls": max_calls,
         "effort": effort,
-        "profile": info.profile,
         "task_tool_policy": policy,
     }
 
 
-def run(
+def protocol_check(
     case,
     sample_id,
     condition_id,
@@ -114,13 +109,10 @@ def run(
     timeout=180,
     max_calls=40,
     effort="medium",
-    trial=1,
-    *,
-    origin="agent",
 ):
-    """Execute a preflighted harness against one independently recorded episode."""
+    """Exercise a reference CLI against a scripted provider and local MCP server."""
     if not isinstance(info, HarnessInfo):
-        raise ValueError("Run requires HarnessInfo from the selected adapter's preflight")
+        raise ValueError("Protocol checks require HarnessInfo from the adapter's preflight")
     adapter = get_harness(info.id)
     for name, value in info.artifacts.items():
         if not configuration_artifact(name) or name == "command.json":
@@ -129,8 +121,7 @@ def run(
     environment = case.environment(sample_id, condition_id)
     config = execution_config(adapter, info, model, timeout, max_calls, effort, environment.instructions)
     run_dir, manifest, _ = prepare(
-        case, sample_id, condition_id, root, config, origin=origin, trial=trial,
-        harness=config["harness"],
+        case, sample_id, condition_id, root, config, origin="protocol-check",
     )
     for name, value in info.artifacts.items():
         write_json(run_dir / name, value)
@@ -140,7 +131,7 @@ def run(
         tuple(tool["name"] for tool in environment.tools), info,
     )
     print(
-        f"Running {info.id}: {case.id}/{sample_id}/{condition_id}, trial {trial} → {run_dir.name}",
+        f"Checking {info.id}: {case.id}/{sample_id}/{condition_id} → {run_dir.name}",
         flush=True,
     )
     outcome, stream = execute_episode(adapter, episode)
@@ -177,7 +168,9 @@ def finish_run(run_dir, manifest, outcome, stream):
     valid = (
         not outcome.get("timed_out")
         and not outcome.get("interrupted")
-        and not outcome["exit_code"]
+        and (outcome.get("submission_received") is True
+             if manifest["config"].get("harbor_profile") == "standard"
+             else outcome["exit_code"] == 0)
         and stream["completed"]
         and not stream["errors"]
         and not stream["forbidden"]
@@ -200,6 +193,7 @@ def finish_run(run_dir, manifest, outcome, stream):
             "finished_at": datetime.now(timezone.utc).isoformat(),
         }
     )
+    manifest["hashes"]["execution"] = execution_hash(manifest)
     if answer_path.exists():
         manifest["hashes"]["answer"] = digest(answer_path.read_text(encoding="utf-8"))
     artifacts = {}
@@ -210,9 +204,8 @@ def finish_run(run_dir, manifest, outcome, stream):
     manifest["hashes"]["harness_artifacts"] = digest(artifacts)
     if not valid:
         manifest["validation_error"] = (
-            "The harness must finish with a nonblank answer, initialized task MCP, "
-            "valid native output and no tools outside its reference profile. "
-            "Inspect the execution diagnostics and native stderr log."
+            "Expected a successful execution, nonblank answer, initialized task MCP, "
+            "and no tool, budget or stream errors. Inspect the execution diagnostics."
         )
     write_json(run_dir / "run.json", manifest)
     return save_scores(run_dir)

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" fill="none" stroke="#087662" stroke-width="3.9">
+  <path id="petals" d="M20 1v13m0 12v13M1 20h13m12 0h13"/>
+  <use href="#petals" transform="rotate(30 20 20)"/>
+  <use href="#petals" transform="rotate(60 20 20)"/>
+</svg>

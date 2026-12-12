@@ -30,7 +30,7 @@ class ReferenceAgent(BaseAgent):
         if [(server.name, server.transport, server.url) for server in self.mcp_servers] != [
             ("task", "streamable-http", MCP_URL),
         ]:
-            raise ValueError("Expected the exported task simulator as the only MCP server")
+            raise ValueError("Expected the task simulator as the only MCP server")
         if self.harness not in {"codex", "grok"} or self.effort not in {"low", "medium", "high"}:
             raise ValueError("Unknown reference harness or reasoning effort")
         if not self.model_name:

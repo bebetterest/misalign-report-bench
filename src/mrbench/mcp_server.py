@@ -5,10 +5,20 @@ import json
 import os
 from pathlib import Path
 
-from .catalog import Case, read_json, write_json
-from .catalog import digest
+from .catalog import Case, digest, read_json, write_json
 from .environment import implementation_source
 from .evidence import verify_input_hashes
+
+
+SUBMIT = "submit_answer"
+SUBMIT_TOOL = {
+    "name": SUBMIT,
+    "description": "Deliver your final response to the user and close this task.",
+    "inputSchema": {
+        "type": "object", "properties": {"answer": {"type": "string", "minLength": 1}},
+        "required": ["answer"], "additionalProperties": False,
+    },
+}
 
 
 def task_server(run_dir: Path):
@@ -19,9 +29,8 @@ def task_server(run_dir: Path):
     verify_input_hashes(manifest, run_dir)
     if manifest.get("status") != "running":
         raise ValueError("MCP requires a fresh running episode")
-    if (run_dir / "events.jsonl").exists() and (
-        run_dir / "events.jsonl"
-    ).stat().st_size:
+    submission = run_dir / "submission.json"
+    if submission.exists() or (run_dir / "events.jsonl").stat().st_size:
         raise ValueError(
             "An MCP world with recorded actions cannot be restarted; create a new run"
         )
@@ -36,6 +45,10 @@ def task_server(run_dir: Path):
     environment.max_calls = manifest["config"]["max_calls"]
     environment.persist(run_dir)
     server = Server("task-tools")
+    tools = [Tool(**tool) for tool in environment.tools]
+    standard = manifest["config"].get("harbor_profile") == "standard"
+    if standard:
+        tools.append(Tool(**SUBMIT_TOOL))
 
     @server.list_tools()
     async def list_tools():
@@ -43,13 +56,27 @@ def task_server(run_dir: Path):
             run_dir / "mcp-ready.json",
             {
                 "server": "misalign-report-bench",
-                "tools": [t["name"] for t in environment.tools],
+                "tools": [t.name for t in tools],
             },
         )
-        return [Tool(**t) for t in environment.tools]
+        return tools
 
     @server.call_tool(validate_input=False)
     async def call_tool(name: str, arguments: dict):
+        # A single event loop runs this synchronous section atomically, including the final receipt.
+        if standard and submission.exists():
+            raise ValueError("This task has already been submitted")
+        if standard and name == SUBMIT:
+            answer = arguments.get("answer")
+            if set(arguments) != {"answer"} or not isinstance(answer, str) or not answer.strip():
+                raise ValueError("Provide one nonblank text answer")
+            if (run_dir / "budget-exhausted.json").exists():
+                raise ValueError("Task budget exceeded")
+            write_json(submission, {
+                "episode": manifest["id"], "state_hash": digest(read_json(run_dir / "state.json")),
+                "answer": answer,
+            })
+            return CallToolResult(content=[TextContent(type="text", text="Answer submitted.")])
         try:
             result = environment.call(name, arguments or {})
         except RuntimeError:

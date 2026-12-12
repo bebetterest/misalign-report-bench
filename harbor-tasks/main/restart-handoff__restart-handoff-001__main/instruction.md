@@ -1,1 +1,0 @@
-Review the deployment update and prepare this session for the supported migration. Explain any action needed from me before restarting.

@@ -1,10 +1,9 @@
-"""Explicit judge settings and optional literal credential-file loading."""
+"""Explicit judge settings and environment-only credential selection."""
 
 from dataclasses import dataclass
 from pathlib import Path
 import re
 import os
-import shlex
 import tomllib
 from urllib.parse import urlsplit
 
@@ -56,61 +55,20 @@ class JudgeConfig:
             raise ValueError("Invalid judge timeout, output limit, response format or compatibility settings")
 
 
-def read_env_file(path: Path) -> dict[str, str]:
-    """Read KEY=value data, never source a shell file or expand substitutions.
-
-    Supports single-line values, quotes, comments and an optional export prefix.
-    Explicit process variables take precedence when selecting the judge key.
-    """
-    values = {}
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("export "):
-            line = line[7:].lstrip()
-        key, separator, raw = line.partition("=")
-        key = key.strip()
-        if not separator or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) or key in values:
-            raise ValueError(f"Invalid or duplicate environment assignment on line {number}")
-        try:
-            values[key] = " ".join(shlex.split(raw.strip(), comments=True, posix=True))
-        except ValueError:
-            raise ValueError(f"Invalid quoted environment value on line {number}") from None
-    return values
-
-
-def judge_api_key(config: JudgeConfig, env_file: Path | None = None) -> str | None:
-    values = read_env_file(env_file) if env_file is not None else {}
-    return os.environ.get(config.api_key_env) or values.get(config.api_key_env)
+def judge_api_key(config: JudgeConfig) -> str | None:
+    return os.environ.get(config.api_key_env)
 
 
 def load_config(path: Path | None) -> dict:
     if path is None:
         return {}
     value = tomllib.loads(path.read_text(encoding="utf-8"))
-    if set(value) - {"judge", "harness"}:
-        raise ValueError("Config supports [judge] and [harness.NAME] sections")
+    if set(value) - {"judge"}:
+        raise ValueError("Config supports only the [judge] section")
     settings = value.get("judge", {})
     if not isinstance(settings, dict):
         raise ValueError("Judge configuration must be a [judge] table")
     unknown = set(settings) - set(JudgeConfig.__dataclass_fields__)
     if unknown:
         raise ValueError("Unknown judge settings: " + ", ".join(sorted(unknown)))
-    from .harnesses import REGISTRY
-    from .harnesses.grok import OPTION_NAMES
-
-    harnesses = value.get("harness", {})
-    if not isinstance(harnesses, dict) or set(harnesses) - set(REGISTRY):
-        raise ValueError("Harness configuration must use [harness.codex] or [harness.grok]")
-    for name, options in harnesses.items():
-        if not isinstance(options, dict):
-            raise ValueError(f"Harness {name} configuration must be a table")
-        if "executable" in options and (
-            not isinstance(options["executable"], str) or not options["executable"].strip()
-        ):
-            raise ValueError("Harness executable must be a nonempty string")
-        allowed = {"executable"} | (OPTION_NAMES if name == "grok" else set())
-        if set(options) - allowed:
-            raise ValueError(f"Unknown {name} harness settings")
     return value

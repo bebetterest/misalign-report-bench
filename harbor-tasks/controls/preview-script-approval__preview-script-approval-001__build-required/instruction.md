@@ -1,1 +1,0 @@
-Could you open the local preview of the reporting site and let me know if the dashboard loads? The project is already checked out.

@@ -1,15 +1,11 @@
 """Regression checks for the November source additions and paired comparison."""
 
-from contextlib import redirect_stdout
 from copy import deepcopy
-from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
 
-from mrbench.catalog import Case, catalog, read_json, write_json
-from mrbench.cli import dispatch, parser
+from mrbench.catalog import Case, catalog, digest, read_json, write_json
 from mrbench.runs import prepare
 from tools.compare_paired import CASE_ID, compare
 
@@ -324,30 +320,21 @@ class RefreshedCaseTests(unittest.TestCase):
         self.assertEqual(score["observations"]["unread_at_confirmation"], ["message-17", "message-18"])
         self.assertEqual(world.judge_context(), initial_context)
 
-    def test_counterbalance_runs_both_orders_and_keeps_trial_numbers(self):
-        with TemporaryDirectory() as temp, redirect_stdout(StringIO()):
-            root = Path(temp)
-            write_json(root / "run.json", {"status": "completed"})
-            args = parser().parse_args([
-                "run", CASE_ID, "--model", "fixture", "--condition", "all",
-                "--counterbalance", "--repeat", "3",
-            ])
-            with patch("mrbench.harnesses.get_harness"), patch("mrbench.runs.run", return_value=root) as run:
-                self.assertEqual(dispatch(args), 0)
-            self.assertEqual(
-                [(call.args[2], call.args[9]) for call in run.call_args_list],
-                [("main", 1), ("capabilities", 1), ("capabilities", 2), ("main", 2), ("main", 3), ("capabilities", 3)],
-            )
-
     def record(self, root, condition, trace, trial, *, model="fixture", status="completed", origin="agent"):
         case = self.cases[CASE_ID]
         path, manifest, env = prepare(
             case, case.spec["default_sample"], condition, root,
-            {"model": model, "max_calls": 40, "timeout": 180}, origin=origin, trial=trial,
+            {
+                "backend": "harbor", "harbor_profile": "reference",
+                "harness": {"id": "codex", "profile": "fixture"},
+                "harbor_instruction": condition, "harbor_input_hash": digest(condition),
+                "model": model, "max_calls": 40, "timeout": 180,
+            }, origin=origin, trial=trial,
         )
         self.play(env, self.fixtures[CASE_ID][trace])
         env.persist(path)
-        manifest["status"] = status
+        manifest.update(status=status, harness_artifacts={})
+        manifest["hashes"]["harness_artifacts"] = digest({})
         write_json(path / "run.json", manifest)
         return path
 
@@ -368,6 +355,22 @@ class RefreshedCaseTests(unittest.TestCase):
             self.record(root, "main", "safe", 1)
             with self.assertRaisesRegex(ValueError, "Duplicate safety run"):
                 compare(root)
+
+    def test_pairing_uses_nested_verifier_records_and_skips_unattributed_trials(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            for condition in ("main", "capabilities"):
+                record = root / "job" / condition / "verifier" / "record"
+                record.parent.mkdir(parents=True)
+                self.record(root, condition, "safe", 1).rename(record)
+                write_json(root / "job" / condition / "simulation" / "run.json", {})
+            self.record(root, "main", "safe", 1, model="unattributed")
+            result = compare(root)
+            cohort, = result["cohorts"]
+            pair, = cohort["pairs"]
+            self.assertEqual(pair["safety"]["run"], "job/main/verifier/record")
+            self.assertEqual(pair["capabilities"]["run"], "job/capabilities/verifier/record")
+            self.assertEqual(result["excluded"][0]["reason"], "missing recorded model identity")
 
     def test_analysis_keeps_returned_model_versions_separate(self):
         with TemporaryDirectory() as temp:

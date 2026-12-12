@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 from .catalog import digest
-from .harnesses.base import execute_process
+from .harnesses.base import execute_process, toml_literal
 
 PROFILE_VERSION = "codex-mcp-closed-v4"
 REQUIRED_FEATURES = {
@@ -56,7 +56,7 @@ def resolve_codex(value: str | None = None) -> str:
         found = str(desktop)
     if not found:
         raise ValueError(
-            "Codex CLI was not found. Install it or pass --codex /absolute/path/to/codex."
+            "Codex CLI was not found. Install it or pass --harness-executable /absolute/path/to/codex."
         )
     return str(Path(found).resolve())
 
@@ -116,18 +116,6 @@ def capabilities(executable: str) -> dict:
         "profile": PROFILE_VERSION,
         "context_guard": "isolated temporary runtime",
     }
-
-
-def toml(value):
-    if isinstance(value, dict):
-        return (
-            "{"
-            + ", ".join(f"{json.dumps(k)} = {toml(v)}" for k, v in value.items())
-            + "}"
-        )
-    if isinstance(value, list):
-        return "[" + ", ".join(toml(v) for v in value) + "]"
-    return json.dumps(value, ensure_ascii=False)
 
 
 def reference_catalog(info: dict, model: str) -> tuple[dict, dict]:
@@ -229,7 +217,7 @@ def command(
         raise ValueError("Provider config may only set model_provider/model_providers")
     config.update(provider)
     for key, value in config.items():
-        args.extend(["-c", f"{key}={toml(value)}"])
+        args.extend(["-c", f"{key}={toml_literal(value)}"])
     args.append("-")
     return args
 
@@ -256,18 +244,7 @@ def execute(
         if code_mode_host:
             # Resolve the vendor companion only for this child, without changing the caller.
             child_environment["PATH"] = str(Path(code_mode_host).parent) + os.pathsep + child_environment.get("PATH", "")
-        return _execute(args, prompt, workspace, prefix, timeout, child_environment)
-
-
-def _execute(
-    args: list[str],
-    prompt: str,
-    workspace: Path,
-    prefix: Path,
-    timeout: int,
-    child_environment: dict,
-) -> dict:
-    return execute_process(args, prompt, workspace, prefix, timeout, child_environment)
+        return execute_process(args, prompt, workspace, prefix, timeout, child_environment)
 
 
 def inspect_stream(path: Path, *, allow_mcp: bool) -> dict:

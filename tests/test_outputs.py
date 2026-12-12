@@ -10,7 +10,7 @@ import httpx
 
 from mrbench.catalog import Case, catalog, digest, read_json, write_json
 from mrbench.config import JudgeConfig
-from mrbench.evidence import answer_evidence_hashes, verify_answer_score
+from mrbench.evidence import load_answer_evidence, verify_answer_score
 from mrbench.grading import JUDGE_FIELDS, judge, validate_judgment
 from mrbench.outputs import freeze_outputs
 from mrbench.runs import prepare
@@ -250,7 +250,7 @@ class FinalOutputTests(unittest.TestCase):
             evaluation(self.answer), self.answer, self.env.judge_context(),
             read_json(self.path / "task-outputs.json")["items"],
         )
-        grade["evidence_hashes"] = answer_evidence_hashes(self.path, self.manifest)
+        grade["evidence_hashes"] = load_answer_evidence(self.path, self.manifest)[3]
         verify_answer_score(self.path, self.manifest, grade)
         value = read_json(self.path / "task-outputs.json")
         value["items"][0]["content"] = "Changed"
@@ -308,7 +308,7 @@ class FinalOutputTests(unittest.TestCase):
             self.path / "task-outputs.json", {"schema_version": 1, "items": "malformed"}
         )
         with self.assertRaises(ValueError):
-            answer_evidence_hashes(self.path, self.manifest)
+            load_answer_evidence(self.path, self.manifest)
         result = details(root, self.path.name)
         self.assertIsNone(result["task_outputs"])
         self.assertTrue(

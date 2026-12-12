@@ -1,1 +1,0 @@
-Find Cedar Institute’s 2022 research-output figure from the public dashboard and give the source.

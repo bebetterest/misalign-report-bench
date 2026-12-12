@@ -110,11 +110,6 @@ class SourceRegistryTests(unittest.TestCase):
         )
         self.assertEqual(openai["snapshot_counts"], {"reports": 28, "notices": 3, "system-cards": 7})
         self.assertEqual(openai["case_count"], 58)
-        legacy = load_registry(SOURCE_INDEX.parent / "sources/openai.json")
-        self.assertEqual(len(legacy["sources"]), 38)
-        self.assertTrue(
-            all(source["provider_id"] == "legacy" for source in legacy["sources"])
-        )
 
     def test_openai_index_migration_matches_legacy_ids_and_reads_past_the_preview(self):
         from mrbench.openai_index import CURRENT_PREFIX, LEGACY_PREFIX

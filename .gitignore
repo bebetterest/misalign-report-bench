@@ -7,7 +7,7 @@ dist/
 .cache/
 .ruff_cache/
 runs/
-/harbor-tasks/jobs/
+jobs/
 .DS_Store
 
 # Local continuation notes
@@ -16,7 +16,7 @@ runs/
 # Local judge credentials and provider configuration
 .env
 .env.*
-!.env.example
+/.api-keys.env
 mrbench.toml
 
 # Local working records and history backups
