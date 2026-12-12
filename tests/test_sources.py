@@ -104,14 +104,14 @@ class SourceRegistryTests(unittest.TestCase):
     def test_builtin_namespaced_inventory_and_original_snapshot_are_preserved(self):
         result = validate_coverage(catalog())
         self.assertEqual(result["provider_count"], 6)
-        self.assertEqual(result["source_count"], 70)
+        self.assertEqual(result["source_count"], 71)
         openai = next(
             provider for provider in result["providers"] if provider["id"] == "openai"
         )
-        self.assertEqual(openai["snapshot_counts"], {"reports": 28, "notices": 3, "system-cards": 6})
-        self.assertEqual(openai["case_count"], 54)
+        self.assertEqual(openai["snapshot_counts"], {"reports": 28, "notices": 3, "system-cards": 7})
+        self.assertEqual(openai["case_count"], 58)
         legacy = load_registry(SOURCE_INDEX.parent / "sources/openai.json")
-        self.assertEqual(len(legacy["sources"]), 37)
+        self.assertEqual(len(legacy["sources"]), 38)
         self.assertTrue(
             all(source["provider_id"] == "legacy" for source in legacy["sources"])
         )

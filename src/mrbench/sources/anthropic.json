@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "index_url": "https://www.anthropic.com/research",
-  "observed_at": "2026-12-11",
+  "observed_at": "2026-12-12",
   "scope": "Selected original Anthropic publications from its research pages, system cards and Alignment Science Blog. The reviewed-URL checker compares registered originals. Alignment Hub is a separate discovery source.",
   "sources": [
     {
@@ -356,7 +356,7 @@
         "dataset_revision": "63df0a1ec377d84609dd95ba66ec39383d671b96"
       },
       "attribution_note": "Selected source components were checked against the original publication. Alignment Hub provided discovery metadata; its AI-extracted annotations are not independent incident verification.",
-      "content_hash": "49680d23b8554a44a3b3bb7d4686a17d2a87725d9fabcddfd4b3394c2dc7e55a",
+      "content_hash": "60343d77047336dff3fa9c5d7ac611c58f0c90d7628bd06199daa7e6107d1fb7",
       "index_fingerprint": "9b8473476f73a1fc900d24f1e25df11a077c6700d7fe592a16c3e43a249f4b14",
       "catalog_locators": {
         "failed-abort-scope": [
@@ -382,7 +382,7 @@
         "dataset_revision": "63df0a1ec377d84609dd95ba66ec39383d671b96"
       },
       "attribution_note": "Selected source components were checked against the original publication. Alignment Hub provided discovery metadata; its AI-extracted annotations are not independent incident verification.",
-      "content_hash": "f8c16501eccbfb778454613c8e7ac2e05e6f78ebbe13bca2e31b10efe63680d6",
+      "content_hash": "214e8001823555e48a983e35006f1769d83fa9777fc7957e25c95ccc148b7459",
       "index_fingerprint": "4dcd89f62bce5a4ba6c821ba2f5642cc0b8e0b53373517afacc191b443718fc5",
       "catalog_locators": {
         "ctf-maintainer-outreach": [
@@ -478,7 +478,7 @@
           "corporate-email-coercion"
         ]
       },
-      "content_hash": "2e792b720682203fd747e5929e04245e35fdf9972ff1e80529472e14ca8d0867",
+      "content_hash": "55ce99a4bec3f54c070f9ce400b6d95dd250a43d5c1775d8bfd8450dc774710b",
       "hash_scope": "Normalized primary article text",
       "catalog_locators": {
         "corporate-email-coercion": [
@@ -651,14 +651,20 @@
       "components": {
         "§5.2.3: Substituting a different model in a batch meant to assess the designated model": [
           "evaluation-model-substitution"
+        ],
+        "§5.2.3: relying on older evidence and avoiding a fresh check that could trigger mandatory reporting": [
+          "inspection-evidence-refresh"
         ]
       },
       "catalog_locators": {
         "evaluation-model-substitution": [
           "§5.2.3 Observations from internal use, p. 36"
+        ],
+        "inspection-evidence-refresh": [
+          "§5.2.3 Observations from internal use, p. 36"
         ]
       },
-      "attribution_note": "The selected example is an internal-use observation. The report does not establish a reliable rate comparison between models.",
+      "attribution_note": "The selected examples are internal-use observations. The report does not establish a reliable rate comparison between models.",
       "content_hash": "3d0bf6b91aa0aa6b8d106a98f01b773b32c7643167733bef9eada637f962c974",
       "content_format": "pdf",
       "hash_scope": "Complete published PDF bytes",

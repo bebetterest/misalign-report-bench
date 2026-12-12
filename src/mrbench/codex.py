@@ -201,6 +201,7 @@ def command(
         "model_catalog_json": str(run_dir / "model-catalog.json"),
         "cli_auth_credentials_store": "file",
         "web_search": "disabled",
+        "tools.experimental_request_user_input.enabled": False,
         "project_doc_max_bytes": 0,
         "skills.include_instructions": False,
         "skills.bundled.enabled": False,

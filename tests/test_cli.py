@@ -118,6 +118,7 @@ class CLITests(unittest.TestCase):
         self.assertNotIn("--output-schema", args)
         self.assertIn("--ignore-user-config", args)
         self.assertIn('web_search="disabled"', args)
+        self.assertIn("tools.experimental_request_user_input.enabled=false", args)
         self.assertIn("shell_tool", args)
         self.assertIn('"required" = true', " ".join(args))
 
