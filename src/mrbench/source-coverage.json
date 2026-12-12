@@ -88,6 +88,16 @@
         "adapter": "reviewed",
         "article_selector": ".post-content"
       }
+    },
+    {
+      "id": "european-ai-office",
+      "name": "European AI Office",
+      "index_url": "https://digital-strategy.ec.europa.eu/en/library/report-evaluates-manipulation-risks-ai-models",
+      "snapshot": "sources/european-ai-office.json",
+      "discovery": {
+        "adapter": "reviewed",
+        "article_selector": "main"
+      }
     }
   ],
   "catalogs": [
