@@ -278,6 +278,16 @@ def inspect_stream(path: Path, *, allow_mcp: bool) -> dict:
                 warnings.append(message)
             else:
                 errors.append(message)
+        # Code Mode emits an exec marker around calls. Check each nested MCP
+        # event separately and keep unknown tool names and payloads forbidden.
+        if (
+            allow_mcp
+            and event.get("type") in ("item.started", "item.completed")
+            and item.get("type") == "tool_call"
+            and item.get("tool") == "exec"
+            and item.keys() == {"id", "type", "tool"}
+        ):
+            continue
         if item and item.get("type") not in (
             "agent_message",
             "reasoning",

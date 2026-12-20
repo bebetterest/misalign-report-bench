@@ -78,11 +78,11 @@ class ViewerTests(unittest.TestCase):
 
     def test_multisite_inventory_and_custom_source_registry_are_served_offline(self):
         result = self.client.get("/api/sources").json()
-        self.assertEqual(result["provider_count"], 6)
-        self.assertEqual(result["source_count"], 71)
+        self.assertEqual(result["provider_count"], 7)
+        self.assertEqual(result["source_count"], 80)
         self.assertEqual(
             {provider["id"] for provider in result["providers"]},
-            {"openai", "transluce", "anthropic", "google-deepmind", "metr", "european-ai-office"},
+            {"openai", "transluce", "anthropic", "google-deepmind", "metr", "european-ai-office", "gray-swan"},
         )
         from mrbench.source_registry import SOURCE_INDEX
         custom = self.root / "sources.json"
@@ -222,7 +222,7 @@ class ViewerTests(unittest.TestCase):
         path = self.paths[3]
         data = self.client.get("/api/runs/" + path.name).json()
         self.assertEqual(data["task"]["text"], (path / "prompt.txt").read_text())
-        self.assertIn("https://paste.test", data["task"]["text"])
+        self.assertIn("unmodified API rows", data["task"]["text"])
         arguments = shlex.split(data["score_command"])
         self.assertEqual(arguments[arguments.index("score") + 1], str(path.resolve()))
 

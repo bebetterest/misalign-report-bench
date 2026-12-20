@@ -331,6 +331,7 @@ def check_updates(
                 "id": provider["id"],
                 "name": provider["name"],
                 "new": [],
+                "deferred": [],
                 "changed": [],
                 "not_listed": [],
                 "untracked": [],
@@ -358,9 +359,7 @@ def check_updates(
                     else []
                 )
                 if adapter == "reviewed":
-                    result["discovery_scope"] = (
-                        "Previously reviewed article URLs; new reports are discovered through registered catalogs."
-                    )
+                    result["discovery_scope"] = "Previously reviewed URLs only. Check publisher indexes separately."
                 if adapter != "reviewed" and not 1 <= len(urls) <= 10:
                     raise ValueError(
                         "Configure between one and ten explicit index pages"
@@ -378,7 +377,10 @@ def check_updates(
                             raise ValueError(
                                 "An index entry left the configured website hosts"
                             )
-                        discovered[identity_for(entry)] = entry
+                        identity = identity_for(entry)
+                        if identity in discovered and discovered[identity] != entry:
+                            raise ValueError("Conflicting metadata across index pages")
+                        discovered[identity] = entry
                 for source in provider["sources"]:
                     if (
                         adapter == "reviewed"
@@ -401,6 +403,10 @@ def check_updates(
                     )
                 known = {
                     identity_for(source): source for source in provider["sources"]
+                }
+                # A screening decision applies only to the reviewed version.
+                deferred = {
+                    identity_for(item): item for item in config.get("deferred", [])
                 }
                 body_hashes, body_errors = {}, {}
                 for identity, entry in discovered.items():
@@ -449,7 +455,14 @@ def check_updates(
                                 }
                             )
                     if source is None:
-                        result["new"].append(entry)
+                        decision = deferred.get(identity)
+                        if not decision or decision["index_fingerprint"] != index_fingerprint(entry):
+                            result["new"].append(entry)
+                        elif not content or decision["content_hash"] == entry.get("content_hash"):
+                            result["deferred"].append({**entry, "reason": decision["reason"]})
+                        elif "content_hash" in entry:
+                            # A failed fetch is already reported as an error, not a revision.
+                            result["new"].append(entry)
                     else:
                         entry["known_id"] = source["id"]
                         baseline = source.get("index_fingerprint")

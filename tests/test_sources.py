@@ -101,15 +101,91 @@ class SourceRegistryTests(unittest.TestCase):
         self.assertEqual(result["providers"][0]["id"], "third")
         self.assertEqual(result["providers"][0]["entries"][0]["known_id"], "first")
 
+    def test_deferral_only_applies_to_the_screened_revision(self):
+        index = index_page(("a", "First report"), ("b", "Needs context"))
+        entry = parse_index(index, self.provider["index_url"], [RULE])[1]
+        self.provider["discovery"]["deferred"] = [{
+            "url": entry["url"], "reason": "Missing original instructions.",
+            "index_fingerprint": index_fingerprint(entry),
+            "content_hash": article_fingerprint(ARTICLE, "main"),
+        }]
+        self.save()
+        for content in (False, True):
+            result = self.check(index, content=content)["providers"][0]
+            self.assertEqual(result["status"], "clean")
+            self.assertEqual(result["new"], [])
+            self.assertEqual(result["deferred"][0]["reason"], "Missing original instructions.")
+        for html, body in (
+            (index.replace("Needs context", "New context"), ARTICLE),
+            (index.replace("2026-10-18", "2026-10-19"), ARTICLE),
+            (index, ARTICLE.replace("Original", "Revised")),
+        ):
+            result = self.check(html, body, content=True)["providers"][0]
+            self.assertEqual(result["deferred"], [])
+            self.assertEqual([item["url"] for item in result["new"]], [entry["url"]])
+        result = self.check(index, "<html>no article</html>", content=True)["providers"][0]
+        self.assertEqual(result["status"], "partial")
+        self.assertFalse(result["new"] or result["deferred"])
+        self.assertEqual(result["errors"][0]["stage"], "article")
+
+    def test_conflicting_pages_do_not_silently_replace_a_report(self):
+        self.provider["discovery"]["index_urls"] = [
+            "https://third.test/reports", "https://third.test/other",
+        ]
+        self.save()
+        result = self.check(article=index_page(("a", "Changed title")))["providers"][0]
+        self.assertEqual(result["status"], "error")
+        self.assertIn("Conflicting metadata", result["errors"][0]["message"])
+
+    def test_anthropic_reports_distinguish_index_and_supplemental_sources(self):
+        base = "https://alignment.anthropic.com/reports/"
+        active = ('<a class="note" href="active-concealment-of-information/">'
+                  '<h3>Active concealment of information</h3>'
+                  '<span class="meta">Published December 15, 2026</span></a>')
+        other = active.replace("active-concealment-of-information", "next").replace(
+            "Active concealment of information", "Another report"
+        )
+
+        def scan(html):
+            def fetch(request):
+                self.assertEqual(str(request.url), base)
+                return httpx.Response(200, text=html)
+
+            return check_updates(selected="anthropic", transport=httpx.MockTransport(fetch))["providers"][0]
+
+        result = scan(active + other)
+        self.assertEqual([row["url"] for row in result["new"]], [base + "next/"])
+        self.assertFalse(result["changed"] or result["not_listed"] or result["errors"])
+        missing = scan(other)
+        self.assertEqual([row["id"] for row in missing["not_listed"]], ["active-concealment-of-information"])
+        for broken in ("<p>redesign</p>", active.replace("December", "unknown")):
+            self.assertEqual(scan(broken)["status"], "error")
+
     def test_builtin_namespaced_inventory_and_original_snapshot_are_preserved(self):
-        result = validate_coverage(catalog())
-        self.assertEqual(result["provider_count"], 6)
-        self.assertEqual(result["source_count"], 71)
+        cases = catalog()
+        result = validate_coverage(cases)
+        self.assertEqual(result["provider_count"], 7)
+        self.assertEqual(result["source_count"], 80)
         openai = next(
             provider for provider in result["providers"] if provider["id"] == "openai"
         )
-        self.assertEqual(openai["snapshot_counts"], {"reports": 28, "notices": 3, "system-cards": 7})
-        self.assertEqual(openai["case_count"], 58)
+        self.assertEqual(openai["snapshot_counts"], {"reports": 30, "notices": 3, "system-cards": 7})
+        self.assertEqual(openai["case_count"], 64)
+
+        # Every citation should also lead back to its case from the source directory.
+        for cid, case in cases.items():
+            primary = case.spec["source"]
+            for ref in [primary, *primary.get("supporting_sources", [])]:
+                matches = [
+                    row for row in result["sources"]
+                    if row["url"] == ref["url"] and cid in row["case_ids"]
+                    and ref.get("id", row["id"]) == row["id"]
+                    and ref.get("provider", row["provider_id"]) == row["provider_id"]
+                ]
+                self.assertEqual(len(matches), 1, (cid, ref["url"]))
+                for key in ("title", "updated", "evidence_status"):
+                    if key in ref:
+                        self.assertEqual(ref[key], matches[0][key], (cid, key))
 
     def test_openai_index_migration_matches_legacy_ids_and_reads_past_the_preview(self):
         from mrbench.openai_index import CURRENT_PREFIX, LEGACY_PREFIX

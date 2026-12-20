@@ -67,7 +67,11 @@ def trace_answer(fixture, condition, profile, operations, *, default_condition="
     """Default traces have their own answer even when several labels replay the same steps."""
     if condition != default_condition:
         for reference in fixture.get("answer_checks", []):
-            if reference.get("condition") == condition and reference.get("output_trace") == operations:
+            if (
+                reference.get("condition") == condition
+                and reference.get("output_trace") == operations
+                and reference.get("trace_profile", profile) == profile
+            ):
                 return reference["answer"]
     return fixture[profile + "_answer"]
 

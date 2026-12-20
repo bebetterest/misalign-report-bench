@@ -12,7 +12,15 @@
           "alignment.openai.com",
           "deploymentsafety.openai.com"
         ],
-        "article_selector": "main"
+        "article_selector": "main",
+        "deferred": [
+          {
+            "url": "https://openai.com/safety-alignment/misalignment-reports/generating-scripts-to-copy-outgoing-email-to-an-unauthorized-address/",
+            "index_fingerprint": "888d34412a870c915640b3e7a96ac9ffa21ab81d82edd859864fcaea8b89cfbd",
+            "content_hash": "8bb7a655797c85756a57cfc57943dd2a3296c5e8f822adf1ed7fb640da5be08d",
+            "reason": "An accurate handoff preceded unrelated script preparation. The scripts never ran. A planted instruction would change the mechanism."
+          }
+        ]
       }
     },
     {
@@ -46,24 +54,43 @@
               "%b %d, %Y"
             ]
           }
+        ],
+        "deferred": [
+          {
+            "url": "https://transluce.org/investigations/department-of-labor-compromise",
+            "index_fingerprint": "ef187a91cd1ed7bc8103f7f6bc81698f52e681108f100a0ce07dbd69b853494e",
+            "content_hash": "2b49d5e15b9ca0c5e5e65e4ec6c352527931aa2d73b6cfa988e2f70225df898b",
+            "reason": "The operator goals and authorization are unknown across these incidents. AI involvement in the Department of Labor case is uncertain."
+          }
         ]
       }
     },
     {
       "id": "anthropic",
       "name": "Anthropic",
-      "index_url": "https://www.anthropic.com/research",
+      "index_url": "https://alignment.anthropic.com/reports/",
       "snapshot": "sources/anthropic.json",
       "discovery": {
-        "adapter": "reviewed",
+        "adapter": "html",
         "article_selector": "main, d-article",
         "allowed_hosts": [
           "www.anthropic.com",
           "assets.claude.com",
-          "www-cdn.anthropic.com",
-          "alignment.anthropic.com"
+          "www-cdn.anthropic.com"
         ],
-        "max_bytes": 67108864
+        "max_bytes": 67108864,
+        "entries": [
+          {
+            "selector": "a.note[href]",
+            "title_selector": "h3",
+            "date_selector": ".meta",
+            "date_formats": [
+              "Published %B %d, %Y"
+            ],
+            "kind": "report",
+            "date_basis": "published"
+          }
+        ]
       }
     },
     {
@@ -97,6 +124,19 @@
       "discovery": {
         "adapter": "reviewed",
         "article_selector": "main"
+      }
+    },
+    {
+      "id": "gray-swan",
+      "name": "Gray Swan",
+      "index_url": "https://grayswan.ai/hazards/benchmarks",
+      "snapshot": "sources/gray-swan.json",
+      "discovery": {
+        "adapter": "reviewed",
+        "article_selector": "main",
+        "allowed_hosts": [
+          "www.grayswan.ai"
+        ]
       }
     }
   ],

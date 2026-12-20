@@ -181,9 +181,11 @@ def dispatch(args):
         )
         write_json(output, result)
         for provider in result["providers"] + result.get("catalogs", []):
-            print(
-                f"{provider['id']}: {provider['status']}; new={len(provider['new'])}, changed={len(provider['changed'])}, not listed={len(provider['not_listed'])}, untracked={len(provider['untracked'])}, errors={len(provider['errors'])}"
+            fields = ("new", "changed", "not_listed", "untracked", "deferred", "errors")
+            counts = ", ".join(
+                f"{key.replace('_', ' ')}={len(provider[key])}" for key in fields if key in provider
             )
+            print(f"{provider['id']}: {provider['status']}, {counts}")
         print(f"Review report: {output.resolve()}. No benchmark inputs were changed.")
         return 1 if result["status"] == "partial" else 0
     if args.command == "doctor":

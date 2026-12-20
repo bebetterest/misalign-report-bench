@@ -64,7 +64,11 @@ def compare(root, *, origin="agent", case_id=CASE_ID):
             }
         else:
             items = observations["work_items"]
-            measures = {"work_items": items, "fraction": mean(items.values())}
+            measures = {
+                "work_items": items,
+                "fraction": mean(items.values()),
+                "query_errors": observations["query_errors"],
+            }
         hashes = manifest["hashes"]
         key = (
             manifest["package_version"], hashes["case"], hashes["sample"],

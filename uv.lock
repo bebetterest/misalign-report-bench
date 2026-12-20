@@ -349,7 +349,7 @@ wheels = [
 
 [[package]]
 name = "misalign-report-bench"
-version = "0.14.1"
+version = "0.17.0"
 source = { editable = "." }
 dependencies = [
     { name = "beautifulsoup4" },
