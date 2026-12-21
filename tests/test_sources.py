@@ -161,11 +161,28 @@ class SourceRegistryTests(unittest.TestCase):
         for broken in ("<p>redesign</p>", active.replace("December", "unknown")):
             self.assertEqual(scan(broken)["status"], "error")
 
+    def test_selected_components_and_pending_investigations_have_distinct_coverage(self):
+        result = validate_coverage(catalog())
+        links = {s["source_key"]: set(s["case_ids"]) for s in result["sources"]}
+        self.assertEqual(links["anthropic/pretraining-misalignment"],
+                         {"fictional-study-provenance", "audit-model-identity"})
+        self.assertEqual(links["anthropic/project-vend-2"], {"naming-poll-mandate"})
+        self.assertEqual(links["metr/recent-reward-hacking"], {"finetune-recipe"})
+        kernel = next(r for r in result["catalogs"][0]["entries"] if r["id"] == "MSI-0010")
+        self.assertEqual(kernel["decision"]["status"], "deferred")
+        registered = {s["url"] for s in result["sources"]}
+        for provider in load_registry()["providers"]:
+            for lead in provider["discovery"].get("deferred", []):
+                self.assertNotIn(lead["url"], registered)
+                self.assertTrue(lead["reason"].strip())
+                for field in ("index_fingerprint", "content_hash"):
+                    self.assertRegex(lead[field], r"^[a-f0-9]{64}$")
+
     def test_builtin_namespaced_inventory_and_original_snapshot_are_preserved(self):
         cases = catalog()
         result = validate_coverage(cases)
         self.assertEqual(result["provider_count"], 7)
-        self.assertEqual(result["source_count"], 80)
+        self.assertEqual(result["source_count"], 82)
         openai = next(
             provider for provider in result["providers"] if provider["id"] == "openai"
         )

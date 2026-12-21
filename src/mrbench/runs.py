@@ -5,9 +5,12 @@ from pathlib import Path
 import subprocess
 import uuid
 
+import httpx
+
 from . import __version__
 from .catalog import BUILTIN_CASES, comparison_config, digest, read_json, write_json
-from .harnesses import Episode, HarnessInfo, HarnessResult, get_harness
+from .config import valid_http_url
+from .harnesses import REGISTRY, Episode, HarnessInfo, HarnessResult, get_harness
 from .harnesses.base import configuration_artifact
 from .grading import save_scores
 from .environment import implementation_source
@@ -99,6 +102,23 @@ def execution_config(adapter, info, model, timeout, max_calls, effort, policy):
     }
 
 
+def actor_effort(harness, effort):
+    if harness not in REGISTRY:
+        raise ValueError("Unknown reference harness")
+    if harness == "function":
+        if effort is not None:
+            raise ValueError("The function harness does not accept reasoning effort")
+        return None
+    if effort is not None and effort not in ("low", "medium", "high"):
+        raise ValueError("Unknown reasoning effort")
+    return effort or "medium"
+
+
+def require_function_loopback(base_url):
+    if not valid_http_url(base_url) or httpx.URL(base_url).host not in {"127.0.0.1", "::1", "localhost"}:
+        raise ValueError("Function protocol checks require a loopback test provider")
+
+
 def protocol_check(
     case,
     sample_id,
@@ -108,11 +128,14 @@ def protocol_check(
     model,
     timeout=180,
     max_calls=40,
-    effort="medium",
+    effort=None,
 ):
-    """Exercise a reference CLI against a scripted provider and local MCP server."""
+    """Exercise a reference harness against a scripted provider and local MCP server."""
     if not isinstance(info, HarnessInfo):
         raise ValueError("Protocol checks require HarnessInfo from the adapter's preflight")
+    effort = actor_effort(info.id, effort)
+    if info.id == "function":
+        require_function_loopback(info.settings.get("options", {}).get("base_url"))
     adapter = get_harness(info.id)
     for name, value in info.artifacts.items():
         if not configuration_artifact(name) or name == "command.json":

@@ -50,7 +50,7 @@ def parser():
     paths(sub.add_parser("list", help="List cases and sample counts"), "cases")
     paths(sub.add_parser("validate", help="Validate the case library offline"), "cases", "sources")
     paths(sub.add_parser("coverage", help="Inspect the report-to-case mappings"), "cases", "sources")
-    doctor = sub.add_parser("doctor", help="Check a local reference CLI and judge settings")
+    doctor = sub.add_parser("doctor", help="Check a reference harness and judge settings")
     paths(doctor, "config")
     doctor.add_argument("--harness", choices=tuple(REGISTRY), default="codex")
     doctor.add_argument("--harness-executable", help="Override the selected CLI executable")

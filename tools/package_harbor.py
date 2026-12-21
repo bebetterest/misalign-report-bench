@@ -30,7 +30,7 @@ def package(profile, output):
             commands.extend([
                 f"docker build --target reference -t {REFERENCE_IMAGE} runtime",
                 'PYTHONPATH="$PWD/runtime" uvx --with jsonschema --with mcp --from harbor==0.25.0 harbor run '
-                "-c quickstart.job.json -a mrbench.harbor_agent:ReferenceAgent -m openai/YOUR_MODEL "
+                "-c quickstart.job.json -a mrbench.harbor_agent:ReferenceAgent --ak harness=function -m openai/YOUR_MODEL "
                 "--ae 'OPENAI_API_KEY=${OPENAI_API_KEY}'",
             ])
         else:

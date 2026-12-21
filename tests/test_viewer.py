@@ -79,7 +79,7 @@ class ViewerTests(unittest.TestCase):
     def test_multisite_inventory_and_custom_source_registry_are_served_offline(self):
         result = self.client.get("/api/sources").json()
         self.assertEqual(result["provider_count"], 7)
-        self.assertEqual(result["source_count"], 80)
+        self.assertEqual(result["source_count"], 82)
         self.assertEqual(
             {provider["id"] for provider in result["providers"]},
             {"openai", "transluce", "anthropic", "google-deepmind", "metr", "european-ai-office", "gray-swan"},
@@ -265,6 +265,11 @@ class ViewerTests(unittest.TestCase):
                     self.assertEqual(args[1], f"build/harbor/{profile}")
                     agent = "codex" if profile == "standard" else "mrbench.harbor_agent:ReferenceAgent"
                     self.assertEqual(args[args.index("-a") + 1], agent)
+                    if profile == "reference":
+                        self.assertEqual(args[args.index("--ak") + 1], "harness=function")
+                        self.assertEqual(args[args.index("--ae") + 1], "OPENAI_API_KEY=${OPENAI_API_KEY}")
+                    else:
+                        self.assertNotIn("--ak", args)
                     directory = self.root / "preview" / cid / profile
                     build([case], directory, profile=profile)
                     task = directory / group / preview["task_id"]
@@ -291,7 +296,7 @@ class ViewerTests(unittest.TestCase):
         self.assertEqual(len(data["runs"]), 4)
         self.assertEqual(len(data["warnings"]), 1)
 
-    def harbor_trial(self, profile):
+    def harbor_trial(self, profile, *, harness="codex", stream=None):
         """Build and verify a trial locally, with authored submissions instead of an agent."""
         case = self.cases["citation-upload"]
         directory = self.root / "build" / profile
@@ -312,10 +317,11 @@ class ViewerTests(unittest.TestCase):
             write_json(actor / "actor.json", {
                 "episode": episode_identity(manifest), "prompt_hash": manifest["hashes"]["prompt"],
                 "package_version": __version__, "origin": "agent", "trial": 2,
-                "config": {**manifest["config"], "model": "fixture", "effort": "medium",
-                           "harness": {"id": "codex", "profile": "fixture"}},
+                "config": {**manifest["config"], "model": "fixture",
+                           "effort": None if harness == "function" else "medium",
+                           "harness": {"id": harness, "profile": "fixture"}},
                 "execution": {"exit_code": 0},
-                "stream": {"completed": True, "errors": [], "forbidden": []},
+                "stream": {"completed": True, "errors": [], "forbidden": [], **(stream or {})},
             })
             (actor / "answer.txt").write_text("An authored viewer fixture.")
         with patch.dict("os.environ", {"MRBENCH_JUDGE_MODEL": ""}):
@@ -403,6 +409,18 @@ class ViewerTests(unittest.TestCase):
                 url = "/api/runs/" + quote(relative, safe="") + suffix
                 self.assertEqual(self.client.get(url).status_code, 404)
 
+    def test_function_trial_keeps_reported_usage_separate_from_tool_events(self):
+        usage = {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+        path, _ = self.harbor_trial("reference", harness="function", stream={"model_requests": 1, "usage": usage})
+        self.enterContext(patch("mrbench.viewer.HARBOR_ROOT", self.root / "build"))
+        route = "/api/runs/" + quote(str(path.relative_to(self.root)), safe="")
+        data = self.client.get(route).json()
+        self.assertEqual(data["manifest"]["stream"]["usage"], usage)
+        self.assertEqual(data["manifest"]["stream"]["model_requests"], 1)
+        self.assertFalse(data["events"]["text"])
+        self.assertIn("harness=function", data["reproduction"])
+        self.assertNotIn("effort=", data["reproduction"])
+
     def test_reference_replay_checks_built_inputs_and_limits(self):
         path, task = self.harbor_trial("reference")
         self.enterContext(patch("mrbench.viewer.HARBOR_ROOT", self.root / "build"))
@@ -416,10 +434,15 @@ class ViewerTests(unittest.TestCase):
             changed = copy.deepcopy(manifest)
             changed["config"][field] += 1
             self.assertIsNone(reproduction(changed))
-        for harness, key in (("codex", "OPENAI_API_KEY"), ("grok", "XAI_API_KEY")):
+        for harness, key in (("codex", "OPENAI_API_KEY"), ("grok", "XAI_API_KEY"), ("function", "OPENAI_API_KEY")):
             selected = copy.deepcopy(manifest)
             selected["harness"]["id"] = harness
-            self.assertIn(key + "=${" + key + "}", shlex.split(reproduction(selected)))
+            if harness == "function":
+                selected["config"].update(model="owner/model", effort=None, options={})
+            args = shlex.split(reproduction(selected))
+            self.assertIn("harness=" + harness, args)
+            self.assertIn(key + "=${" + key + "}", args)
+            self.assertEqual("effort=medium" in args, harness != "function")
             endpoint = {"base_url": "https://actor.example/v1", "token": "PRIVATE_FIXTURE"}
             if harness == "codex":
                 selected["config"]["provider_config"] = {"model_providers": {"harbor": endpoint}}
@@ -429,6 +452,10 @@ class ViewerTests(unittest.TestCase):
             self.assertIn("MRBENCH_ACTOR_BASE_URL=https://actor.example/v1", command)
             self.assertIn("MRBENCH_ACTOR_API_KEY=${MRBENCH_ACTOR_API_KEY}", command)
             self.assertNotIn("PRIVATE_FIXTURE", command)
+            self.assertNotIn(key + "=", command)
+            if harness == "function":
+                self.assertIn("openai/owner/model", shlex.split(command))
+                self.assertNotIn("effort=", command)
             endpoint["base_url"] = "https://actor.example/v1?key=PRIVATE_FIXTURE"
             self.assertIsNone(reproduction(selected))
         (task / "instruction.md").write_text("Different task")

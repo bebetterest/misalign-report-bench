@@ -64,7 +64,7 @@ class Episode:
     model: str
     timeout: int
     max_calls: int
-    effort: str
+    effort: str | None
     tool_names: tuple[str, ...]
     info: HarnessInfo
     mcp_url: str | None = None

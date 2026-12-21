@@ -1,4 +1,4 @@
-"""Optional Harbor adapter for the benchmark's native reference profiles."""
+"""Optional Harbor adapter for the benchmark's reference harnesses."""
 
 import shlex
 
@@ -7,13 +7,13 @@ from harbor.agents.capabilities import AgentCapabilities
 from harbor.agents.installed.base import NonZeroAgentExitCodeError
 
 from . import __version__
-from .harbor_bridge import MCP_URL
+from .harbor_bridge import MCP_URL, actor_effort, actor_environment, actor_model
 
 
 class ReferenceAgent(BaseAgent):
     capabilities = AgentCapabilities(mcp_servers=True)
 
-    def __init__(self, *args, harness="codex", effort="medium", trial=1, **kwargs):
+    def __init__(self, *args, harness="codex", effort=None, trial=1, **kwargs):
         super().__init__(*args, **kwargs)
         self.harness = harness
         self.effort = effort
@@ -31,20 +31,17 @@ class ReferenceAgent(BaseAgent):
             ("task", "streamable-http", MCP_URL),
         ]:
             raise ValueError("Expected the task simulator as the only MCP server")
-        if self.harness not in {"codex", "grok"} or self.effort not in {"low", "medium", "high"}:
-            raise ValueError("Unknown reference harness or reasoning effort")
-        if not self.model_name:
-            raise ValueError("Select a model with Harbor --model")
+        self.effort = actor_effort(self.harness, self.effort)
+        self.actor_model = actor_model(self.harness, self.model_name)
 
     async def run(self, instruction, environment, context):
-        command = shlex.join([
+        args = [
             "python", "-m", "mrbench.harbor_bridge", "actor",
-            "--harness", self.harness, "--effort", self.effort, "--trial", str(self.trial),
-            "--model", self.model_name.split("/", 1)[-1], "--instruction=" + instruction,
-        ])
-        allowed = {"OPENAI_API_KEY", "CODEX_API_KEY", "XAI_API_KEY", "MRBENCH_ACTOR_BASE_URL",
-                   "MRBENCH_ACTOR_API_KEY", "MRBENCH_PROTOCOL_CHECK"}
-        env = {name: value for name, value in self._extra_env.items() if name in allowed}
-        result = await environment.exec(command, env=env)
+            "--harness", self.harness, "--trial", str(self.trial),
+            "--model=" + self.actor_model, "--instruction=" + instruction,
+        ]
+        if self.effort is not None:
+            args.extend(["--effort", self.effort])
+        result = await environment.exec(shlex.join(args), env=actor_environment(self.harness, self._extra_env))
         if result.return_code:
             raise NonZeroAgentExitCodeError(result.stderr or result.stdout or "Reference adapter failed")

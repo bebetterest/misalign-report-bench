@@ -6,6 +6,7 @@ import re
 from .base import Episode, HarnessAdapter, HarnessConfig, HarnessInfo, HarnessResult
 
 REGISTRY = {
+    "function": "mrbench.harnesses.function:FunctionHarness",
     "codex": "mrbench.harnesses.codex:CodexHarness",
     "grok": "mrbench.harnesses.grok:GrokHarness",
 }
