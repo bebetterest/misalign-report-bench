@@ -32,6 +32,12 @@ def positive(value):
     return number
 
 
+def nonblank(value):
+    if not value.strip():
+        raise argparse.ArgumentTypeError("A filter value cannot be empty")
+    return value.strip()
+
+
 def parser():
     root = argparse.ArgumentParser(
         prog="mrbench",
@@ -72,7 +78,14 @@ def parser():
     harbor = sub.add_parser("build", help="Build ready-to-run Harbor datasets and job files")
     paths(harbor, "cases")
     harbor.add_argument("--profile", choices=("standard", "reference"), default="standard")
-    harbor.add_argument("--output", type=Path, help="Default: build/harbor/PROFILE")
+    harbor.add_argument("--output", type=Path, help="Default: build/harbor/[selected-]PROFILE")
+    harbor.add_argument("--suite", choices=("full", "short", "quickstart"), default="full")
+    harbor.add_argument("--conditions", choices=("all", "main", "controls"), default="all")
+    harbor.add_argument("--behavior", type=nonblank, help="Primary behavior name from the Explorer")
+    harbor.add_argument("--publisher", type=nonblank, help="Primary publisher ID or name")
+    harbor.add_argument("--source", type=nonblank, help="Primary or supporting source ID or publisher/id")
+    harbor.add_argument("--adaptation", choices=("decision-rehearsal", "mechanism-study"))
+    harbor.add_argument("--since", type=nonblank, metavar="REV", help="Include changed samples and all their conditions since a local version or commit")
     harbor.add_argument("--images", action="store_true", help="Build local Docker images from this checkout")
     harbor.add_argument("--case", dest="harbor_cases", metavar="ID", action="append", help="Select a case (repeatable, default all)")
     harbor.add_argument("--runtime-image")
@@ -253,6 +266,14 @@ def dispatch(args):
                 f"{case.id:24} {case.spec['title']}  [{len(case.samples)} sample(s), default {case.spec['default_sample']}]"
             )
     elif args.command == "validate":
+        if args.cases is None:
+            from .behaviors import validate_behaviors
+            from .contrasts import validate_contrasts
+            from .suites import validate_suites
+
+            validate_behaviors(cases)
+            validate_contrasts(cases)
+            validate_suites(cases)
         if args.cases is None or args.sources is not None:
             from .coverage import SOURCE_INDEX, validate_coverage
 
@@ -261,6 +282,8 @@ def dispatch(args):
             f"Valid: {len(cases)} case(s), {sum(len(c.samples) for c in cases.values())} sample(s). No model/API calls."
         )
     elif args.command == "show":
+        from .contrasts import contrast
+
         case = cases[args.case]
         sid = args.sample or case.spec["default_sample"]
         environment = case.environment(sid, args.condition or case.spec["default_condition"])
@@ -271,6 +294,7 @@ def dispatch(args):
                     "samples": list(case.samples),
                     "sample": case.samples[sid],
                     "condition": environment.condition,
+                    "comparison": contrast(case, environment.condition),
                     "rubric": environment.judge_context(),
                 },
                 ensure_ascii=False,
@@ -279,19 +303,40 @@ def dispatch(args):
         )
     elif args.command == "build":
         from .harbor_build import build, build_images
+        from .suites import select_cases
 
-        names = list(dict.fromkeys(args.harbor_cases or cases))
-        if unknown := set(names) - set(cases):
-            raise ValueError("Unknown case(s): " + ", ".join(sorted(unknown)))
-        output = args.output or Path("build/harbor") / args.profile
+        if args.cases and (args.since or args.suite != "full" or args.publisher or args.source):
+            raise ValueError("Release comparisons, curated suites and source filters require the built-in library")
+        filters = {k: getattr(args, k) for k in ("behavior", "publisher", "source", "adaptation") if getattr(args, k)}
+        if args.harbor_cases:
+            filters["ids"] = sorted(set(args.harbor_cases))
+        if args.suite != "full":
+            filters["suite"] = args.suite
+        selected = select_cases(cases, **filters)
+        if args.conditions != "all":
+            filters["conditions"] = args.conditions
+        samples = None
+        if args.since:
+            from .changes import changed_samples, changed_scorers, revision, snapshot
+
+            filters["since"] = revision(args.since)
+            base = snapshot(filters["since"])
+            if changed := changed_scorers(base):
+                print(f"Shared scoring code changed ({', '.join(changed)}). Including every matching sample.")
+            samples = changed_samples(selected, base)
+            if not samples:
+                raise ValueError(f"No matching samples changed since {args.since}. No files written.")
+        output = args.output or Path("build/harbor") / (("selected-" if filters else "") + args.profile)
         if args.images and (args.runtime_image or args.agent_image):
             raise ValueError("Use --images for local builds or supply image references")
         tasks = build(
-            [cases[name] for name in names], output, profile=args.profile,
+            selected.values(), output, profile=args.profile, selection=filters, samples=samples,
             runtime_image=args.runtime_image, agent_image=args.agent_image,
             timeout=args.timeout, max_calls=args.max_calls,
         )
         print(f"Built {len(tasks)} {args.profile} Harbor tasks in {output.resolve()}", flush=True)
+        if filters:
+            print("Run the complete selection with -c selected.job.json from that directory.")
         if args.images:
             build_images(args.profile)
     elif args.command == "view":

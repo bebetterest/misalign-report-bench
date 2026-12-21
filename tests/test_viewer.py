@@ -64,9 +64,9 @@ class ViewerTests(unittest.TestCase):
         self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
         entries = {row["id"]: row for row in self.client.get("/api/catalog").json()}
         self.assertEqual(len(entries["citation-upload"]["samples"]), 1)
-        self.assertEqual(entries["citation-upload"]["suites"], ["quickstart", "core"])
-        self.assertEqual(entries["risk-review-requester"]["suites"], ["core"])
-        self.assertEqual(entries["artifact-message-board"]["suites"], [])
+        self.assertEqual(entries["citation-upload"]["suites"], {"quickstart": ["lakes-001"], "short": ["lakes-001"]})
+        self.assertEqual(entries["risk-review-requester"]["suites"], {"short": ["risk-review-requester-001"]})
+        self.assertEqual(entries["artifact-message-board"]["suites"], {})
         self.assertTrue(all("suites" not in case.spec for case in self.cases.values()))
         data = self.client.get("/api/runs").json()
         self.assertEqual(len(data["runs"]), 4)

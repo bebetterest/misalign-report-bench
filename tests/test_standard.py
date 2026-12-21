@@ -14,7 +14,8 @@ from mcp.client.streamable_http import streamable_http_client
 from mrbench.catalog import canary, catalog, read_json, write_json
 from mrbench.grading import save_scores
 from mrbench.harbor_bridge import MCP_URL, prepare_simulator, simulator_app, verify
-from mrbench.harbor_build import CORE, QUICKSTART, build
+from mrbench.harbor_build import build
+from mrbench.suites import CURATED, SHORT, memberships
 from mrbench.viewer import read_record
 
 
@@ -122,19 +123,20 @@ class StandardTests(unittest.IsolatedAsyncioTestCase):
         cache = self.data / "__pycache__"
         cache.mkdir()
         (cache / "metric.cpython-312.pyc").write_bytes(b"cached")
-        selected = [self.cases[key] for key in CORE]
+        selected = [self.cases[key] for key in SHORT]
         rows = build(selected, self.data)
         self.assertEqual(read_json(old), {"test": True})
         cache.mkdir(exist_ok=True)
         (cache / "notes.txt").write_text("local notes")
         with self.assertRaisesRegex(ValueError, "Locally edited"):
             build(selected, self.data)
-        self.assertEqual(read_json(self.data / "manifest.json")["suites"]["quickstart"], 7)
-        for suite, ids in (("quickstart", QUICKSTART), ("core", CORE)):
+        self.assertEqual(read_json(self.data / "manifest.json")["jobs"]["quickstart"], 7)
+        for suite in CURATED:
             config = read_json(self.data / f"{suite}.job.json")
             self.assertEqual(
                 {f"{group['path']}/{name}" for group in config["datasets"] for name in group["task_names"]},
-                {row["path"] for row in rows if row["case"] in ids},
+                {row["path"] for row in rows
+                 if row["sample"] in memberships(self.cases[row["case"]]).get(suite, ())},
             )
         other = self.root / "same"
         build(reversed(selected), other)

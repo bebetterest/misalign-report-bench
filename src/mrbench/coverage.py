@@ -5,6 +5,14 @@ from collections import Counter
 from .source_registry import SOURCE_INDEX, load_registry
 
 
+def is_primary(case_source, source):
+    return (
+        case_source["url"] == source["url"]
+        and case_source.get("id", source["id"]) == source["id"]
+        and case_source.get("provider", source["provider_id"]) == source["provider_id"]
+    )
+
+
 def source_coverage(cases, path=SOURCE_INDEX):
     registry = load_registry(path)
     entries = []
@@ -32,12 +40,7 @@ def source_coverage(cases, path=SOURCE_INDEX):
                     missing.append(cid)
                     continue
                 case_source = cases[cid].spec["source"]
-                primary = (
-                    case_source["url"] == source["url"]
-                    and case_source.get("id", source["id"]) == source["id"]
-                    and case_source.get("provider", source["provider_id"])
-                    == source["provider_id"]
-                )
+                primary = is_primary(case_source, source)
                 supporting = any(
                     ref.get("url") == source["url"]
                     and ref.get("id") == source["id"]

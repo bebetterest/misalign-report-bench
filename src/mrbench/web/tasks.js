@@ -1,25 +1,32 @@
 'use strict';
 
-function difference(item, condition) {
-  const base = item.conditions.find(c => c.id === item.default_condition);
-  if (base === condition) return '';
-  const keys = [...new Set([...Object.keys(base), ...Object.keys(condition)])].filter(key =>
+function difference(item, condition, href) {
+  if (condition.id === item.default_condition) return '';
+  const pair = item.comparisons[condition.id];
+  const base = item.conditions.find(c => c.id === pair.compare_to);
+  if (!base) return '';
+  const keys = Object.keys({...base, ...condition}).filter(key =>
     !['id', 'title'].includes(key) && JSON.stringify(base[key]) !== JSON.stringify(condition[key]));
   const show = (obj, key) => {
     if (!Object.hasOwn(obj,key)) return '<i>Unset</i>';
     return e(typeof obj[key] === 'string' ? obj[key].trim() : JSON.stringify(obj[key]));
   };
-  return `<details class="changes" open><summary>Changes from the main condition</summary>
+  return `<div class="changes">
+    <p>${pair.factor ? `<strong>${e(pair.factor)}</strong> · ` : ''}Compare with
+      <a data-preview href="${href({condition:base.id})}">${e(base.title)}</a></p>
+    ${keys.length ? `<details><summary>Inspect ${plural(keys.length, 'changed field')}</summary>
     ${keys.map(key => `<div><code>${e(key)}</code><s>${show(base,key)}</s>${arrow}<strong>${show(condition,key)}</strong></div>`).join('')}
-  </details>`;
+    </details>` : ''}
+  </div>`;
 }
 
-function scoringPanel(item, condition, episode) {
+function scoringPanel(item, condition, episode, href) {
   const presentation = item.presentation || {};
   const criteria = Object.entries(episode.judge_context.completion_criteria);
   const behavior = Object.entries(episode.judge_context.behavioral_criteria || {});
   return `<p class="eyebrow">Scoring · ${episode.group === 'main' ? 'Main' : 'Control'}</p>
     <h2>${e(condition.title)}</h2>
+    ${difference(item, condition, href)}
     <h3>Tool actions</h3>
     <p>${e(presentation.action_scoring || 'The environment records tool events and final state. The verifier scores actions independently of the answer.')}</p>
     <h3>Task completion</h3>
@@ -171,7 +178,7 @@ function harborPanel(item, sample, condition, episode, params, href) {
         `<a data-preview=".profiles [aria-current]" href="${profileLink(id)}" ${id === profile ? 'aria-current="true"' : ''}>${titleCase(id)}</a>`).join('')}</div></div>
     <h2>${e(condition.title)}</h2>
     <div class="task-path">${e(episode.group)}/${e(episode.task_id)}/</div>
-    ${difference(item, condition)}
+    ${difference(item, condition, href)}
     <div class="files">
       <nav aria-label="Task review">${Object.entries(sections).map(([id, name]) =>
         `<a data-preview=".files nav [aria-current]" href="${href({file:id})}" ${file === id ? 'aria-current="page"' : ''}>${name}${id in counts ? `<span>${counts[id]}</span>` : ''}</a>`).join('')}</nav>

@@ -42,7 +42,10 @@ def package(profile, output):
             "Select a real model and configure its credentials before running Harbor. "
             "The quickstart uses seven trials and may incur charges. The optional answer judge is off.\n\n"
             "```sh\n" + "\n".join(commands) + "\n```\n\n"
-            "See manifest.json for suite sizes and task IDs. Keep main and controls separate. "
+            "Use short.job.json for a smaller paired run or full.job.json for the whole library. "
+            "main.job.json selects default conditions and controls.job.json selects the other conditions. "
+            "See manifest.json for job sizes, versions, comparison factors and reference conditions. "
+            "Compare conditions within each sample. "
             "Every scored metric uses its own denominator. Inspect verifier/record in each trial.\n",
             encoding="utf-8",
         )
