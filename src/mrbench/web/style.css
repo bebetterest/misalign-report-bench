@@ -646,13 +646,12 @@ footer .licenses pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size
   .sector { transition: none; }
 }
 
-/* Harbor profiles, task files and simulated workspace */
-.task-head, .profiles, .profiles a, .cross-link, .build-info { display: flex; align-items: center; }
+/* Harbor tasks and simulated workspace */
+.task-head, .agent-choice, .cross-link, .build-info { display: flex; align-items: center; }
 .task-head, .build-info { justify-content: space-between; flex-wrap: wrap; gap: 10px; }
-.profiles { gap: 2px; background: #eaf0e9; padding: 3px; border-radius: 7px; }
-.profiles a { padding: 6px 14px; color: var(--muted); border-radius: 5px; text-decoration: none; font-weight: 500; font-size: 13px; }
-.profiles a[aria-current] { color: var(--green); background: white; box-shadow: 0 1px 4px #1739271c; }
-.profiles a:hover { color: var(--green); }
+.agent-choice { gap: 10px; min-width: 0; font-size: 13px; color: var(--muted); }
+.agent-choice select { background: var(--green-bg); color: var(--green); font-size: 13px; font-weight: 500; padding-right: 6px; cursor: pointer; }
+.agent-choice select:hover { border-color: var(--green); }
 .files nav { padding: 0 18px; gap: 0 clamp(12px,1.55vw,22px); }
 .files nav a { display: inline-flex; align-items: center; gap: 5px; font: 500 13px/1.5 "Helvetica Neue",Helvetica,Arial,sans-serif; padding: 14px 0 12px; white-space: nowrap; }
 .files nav a span { font-size: 11px; color: var(--muted); }
@@ -704,7 +703,8 @@ footer .licenses pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size
   .tree a { min-height: 33px; background: #f1f4ef; font-size: 12px; padding-inline: 7px; }
   .file-preview .file-actions { gap: 3px 6px; }
   .scope-note, .agent-brief .file-actions { padding: 13px 16px; }
-  .profiles a { padding: 7px 10px; font-size: 12px; }
+  .agent-choice { flex-grow: 1; }
+  .agent-choice select { flex: 1; }
   .review-content .file-preview .code { max-height: 420px; font-size: 11px; }
 }
 .training-notice { min-width: 0; max-width: 440px; }

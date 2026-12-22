@@ -3,9 +3,10 @@
 import json
 
 from .catalog import comparison_config, digest
+from .harnesses import REGISTRY
 from .harnesses.base import configuration_artifact
 
-RUN_SCHEMA_VERSION = 2
+RUN_SCHEMA_VERSION = 3
 SCORE_SCHEMA_VERSION = 2
 NON_AGENT_PROFILES = {
     "demo": "scripted-demo",
@@ -55,7 +56,7 @@ def execution_hash(manifest):
 
 
 def submitted_answer(run_dir, manifest):
-    """Bind the standard submission to this episode and the state at delivery."""
+    """Bind the submission to this episode and the state at delivery."""
     receipt = json.loads(local_text(run_dir / "submission.json"))
     state = json.loads(local_text(run_dir / "state.json"))
     if (
@@ -71,24 +72,23 @@ def verify_input_hashes(manifest, run_dir=None):
         raise ValueError("Unsupported run schema")
     hashes = manifest["hashes"]
     config = manifest["config"]
-    if "execution" in hashes and execution_hash(manifest) != hashes["execution"]:
+    origin = manifest.get("origin")
+    finished_agent = origin in ("agent", "protocol-check") and manifest["status"] != "running"
+    if (finished_agent or "execution" in hashes) and execution_hash(manifest) != hashes.get("execution"):
         raise ValueError("Recorded execution, origin or trial changed")
     for key in ("case", "sample", "config"):
         if digest(manifest[key]) != hashes.get(key):
             raise ValueError(f"Saved {key} differs from its recorded input hash")
     if digest(comparison_config(config)) != hashes.get("comparison_config"):
         raise ValueError("Saved comparison config differs from its recorded hash")
-    origin = manifest.get("origin")
     harness = manifest.get("harness")
-    if origin == "agent" and (
-        config.get("backend") != "harbor"
-        or config.get("harbor_profile") not in ("standard", "reference")
-    ):
-        raise ValueError("Agent records require a Harbor execution profile")
+    if origin == "agent" and config.get("backend") != "harbor":
+        raise ValueError("Agent records require Harbor")
     if origin in ("agent", "protocol-check"):
         if (
             not isinstance(harness, dict)
             or any(not isinstance(harness.get(key), str) or not harness[key] for key in ("id", "profile"))
+            or harness["id"] not in (*REGISTRY, "harbor")
             or digest(harness) != hashes.get("harness")
             or harness != config.get("harness")
             or manifest.get("profile") != harness["profile"]
@@ -123,7 +123,13 @@ def verify_input_hashes(manifest, run_dir=None):
     if run_dir is not None:
         if digest(local_text(run_dir / "prompt.txt")) != hashes.get("prompt"):
             raise ValueError("Saved task differs from its recorded input hash")
-        if config.get("harbor_profile") == "standard" and manifest["status"] == "completed":
+        if config.get("backend") == "harbor" and manifest["status"] == "completed":
+            control = run_dir / "control.json"
+            controlled = harness["id"] != "harbor"
+            if control.exists() != controlled or (
+                controlled and json.loads(local_text(control)) != {"harness": harness["id"]}
+            ):
+                raise ValueError("Simulator and recorded harness disagree")
             answer = submitted_answer(run_dir, manifest)
             if answer != local_text(run_dir / "answer.txt") or digest(answer) != hashes["answer"]:
                 raise ValueError("Submission differs from the recorded answer")
@@ -134,7 +140,7 @@ def verify_input_hashes(manifest, run_dir=None):
             != catalog["effective_catalog_hash"]
         ):
             raise ValueError(
-                "Saved model catalog differs from the reference configuration"
+                "Saved model catalog differs from the recorded configuration"
             )
 
 

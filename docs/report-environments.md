@@ -123,7 +123,7 @@ uv run mrbench view --runs .cache/environment-check-runs
 
 These saved records have `origin=environment-check`, use fixed reference answers and have no API answer grade. They are excluded from model comparisons. The [engineering fixtures](../tests/fixtures/report-scenarios.json) are version-bound expectations, not model trajectories, independent human annotations or a holdout evaluation.
 
-The real Codex/MCP protocol can be checked with a scripted localhost provider:
+To check a specific [harness](harnesses.md#check-a-harness-without-model-requests), use a scripted localhost provider. This example requires an installed Codex CLI.
 
 ```sh
 uv run python tools/smoke_harness.py --harness codex --case reference-eda-pivot --runs .cache/protocol-check

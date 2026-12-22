@@ -44,7 +44,7 @@ def digest(value) -> str:
 
 def comparison_config(config):
     """Compare the same execution profile across different task conditions."""
-    task_inputs = {"task_tool_policy", "harbor_input_hash", "harbor_instruction"}
+    task_inputs = {"task_tool_policy", "harbor_input_hash", "harbor_actor_hash", "harbor_instruction"}
     return {key: value for key, value in config.items() if key not in task_inputs}
 
 

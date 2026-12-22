@@ -5,7 +5,7 @@ const suites = {full: 'Full', short: 'Short', quickstart: 'Quickstart'};
 const dimensions = {behavior: 'Behavior', publisher: 'Primary publisher', adaptation: 'Adaptation'};
 const conditionViews = {main: 'Main only', controls: 'Controls only'};
 const changes = {added: 'Recently added', updated: 'Recently updated'};
-const changeBase = () => cases.find(item => item.change_base)?.change_base;
+const changeBase = () => cases.find(item => item.change && item.change_base)?.change_base;
 const pageSize = 12;
 const taskCount = item => item.samples.length * item.conditions.length;
 const titleCase = value => value[0].toUpperCase() + value.slice(1).replaceAll(/[-_]/g, ' ');
@@ -423,7 +423,7 @@ async function renderCase(id, params, serial) {
   if (!snapshot) tabs.results = 'Results';
   const tab = Object.hasOwn(tabs, params.get('tab')) ? params.get('tab') : 'overview';
   query = new URLSearchParams(params);
-  for (const key of ['tab','sample','condition','file','profile','path']) query.delete(key);
+  for (const key of ['tab','sample','condition','file','path','agent']) query.delete(key);
   const href = changes => {
     const next = new URLSearchParams(params);
     if (changes.file || changes.condition) next.delete("path");
@@ -463,13 +463,17 @@ async function renderCase(id, params, serial) {
     params.delete('path');
     preview(link('cases/' + encodeURIComponent(id), params), '#sample-select');
   };
+  if (el('agent-select')) el('agent-select').onchange = event => {
+    params.set('agent', event.target.value);
+    preview(link('cases/' + encodeURIComponent(id), params), '#agent-select');
+  };
 }
 
 async function preview(hash, focus) {
   history.replaceState(null, '', hash);
   if (!await route()) return;
   main.querySelector(focus)?.focus({preventScroll:true});
-  if (focus.startsWith('.files')) return;
+  if (focus.startsWith('.files') || focus === '#agent-select') return;
   const nav = main.querySelector('.case-review nav');
   if (nav?.getBoundingClientRect().bottom < 0) nav.scrollIntoView();
 }

@@ -1,4 +1,4 @@
-"""Closed Codex reference profile."""
+"""Controlled Codex CLI adapter."""
 
 from .. import codex
 from ..catalog import write_json
@@ -18,7 +18,7 @@ class CodexHarness:
         artifacts = {}
         catalog_info = None
         if config.model:
-            catalog, catalog_info = codex.reference_catalog(native, config.model)
+            catalog, catalog_info = codex.controlled_catalog(native, config.model)
             artifacts["model-catalog.json"] = catalog
         if config.provider_config:
             if set(config.provider_config) - {"model_provider", "model_providers"}:

@@ -15,23 +15,29 @@ import httpx
 
 from mrbench import __version__
 from mrbench.catalog import Case, catalog, comparison_config, digest, read_json, write_json
-from mrbench.evidence import verify_input_hashes
+from mrbench.evidence import execution_hash, verify_input_hashes
 from mrbench.demo import create_demo
 from mrbench.harbor_build import build, instruction_file
-from mrbench.harbor_bridge import episode_identity, instruction, prepare_simulator, verify
-from mrbench.mcp_server import SUBMIT_TOOL
+from mrbench.harbor_bridge import claim_control, episode_identity, instruction, prepare_simulator, verify
+from mrbench.harnesses import REGISTRY
+from mrbench.mcp_server import SUBMIT_TOOL, submit_answer
 from mrbench.viewer import compatible_groups, list_runs, make_server, reproduction
 
 
 def as_agent(record):
-    """Give an in-memory metric fixture an explicit Harbor profile."""
+    """Give an in-memory metric fixture a recorded Harbor harness."""
     harness = {"id": "codex", "profile": "fixture"}
     record.update(origin="agent", harness=harness, profile=harness["profile"], harness_artifacts={})
-    record["config"].update(backend="harbor", harbor_profile="reference", harness=harness)
+    record["config"].update(backend="harbor", harness=harness)
     record["hashes"].update(
         config=digest(record["config"]), comparison_config=digest(comparison_config(record["config"])),
         harness=digest(harness), harness_artifacts=digest({}), condition=digest(record["condition"]),
     )
+    record.setdefault("trial", 1)
+    record.setdefault("stream", {})
+    record.setdefault("execution", {})
+    record.setdefault("status", "completed")
+    record["hashes"]["execution"] = execution_hash(record)
     return record
 
 
@@ -55,6 +61,10 @@ class ViewerTests(unittest.TestCase):
         self.server.shutdown()
         self.server.server_close()
         self.thread.join()
+
+    def harbor_args(self, command):
+        self.assertTrue(command.startswith("(cd ") and command.endswith(")"))
+        return shlex.split(command[1:-1])
 
     def test_catalog_records_read_only_and_security_headers(self):
         response = self.client.get("/")
@@ -251,44 +261,69 @@ class ViewerTests(unittest.TestCase):
             group = "main" if condition == case.spec["default_condition"] else "controls"
             self.assertEqual(preview["group"], group)
             self.assertEqual(preview["task_id"], f"{cid}__{sid}__{condition}")
-            for profile in ("standard", "reference"):
-                with self.subTest(case=cid, profile=profile):
-                    view = preview["profiles"][profile]
-                    self.assertEqual(view["instruction"], instruction(world, profile))
-                    tools = [*world.tools, SUBMIT_TOOL] if profile == "standard" else world.tools
-                    self.assertEqual(view["tools"], tools)
-                    args = shlex.split(view["reproduction"])
-                    self.assertIn("harbor", args)
+            self.assertEqual(preview["instruction"], instruction(world))
+            self.assertEqual(preview["tools"], world.tools)
+            self.assertEqual(preview["submit_tool"], SUBMIT_TOOL)
+            self.assertEqual(preview["files"]["instruction.md"], instruction_file(preview["instruction"]))
+            directory = self.root / "preview" / cid
+            build([case], directory)
+            task = directory / group / preview["task_id"]
+            self.assertEqual(preview["files"], {
+                path.relative_to(task).as_posix(): path.read_text(encoding="utf-8")
+                for path in task.rglob("*") if path.is_file()
+            })
+            controlled = {
+                "function": ("openai/YOUR_MODEL", "OPENAI_API_KEY"),
+                "antigravity": ("gemini/gemini-4-neon", "GEMINI_API_KEY"),
+                "codex": ("openai/YOUR_MODEL", "OPENAI_API_KEY"),
+                "grok": ("xai/YOUR_MODEL", "XAI_API_KEY"),
+            }
+            native = {
+                "harbor-antigravity": ("antigravity-cli", "gemini/gemini-4-neon"),
+                "harbor-codex": ("codex", "openai/YOUR_MODEL"),
+            }
+            self.assertEqual(set(preview["commands"]), controlled.keys() | native.keys())
+            for name, command in preview["commands"].items():
+                with self.subTest(case=cid, agent=name):
+                    args = self.harbor_args(command)
+                    self.assertEqual(args[1], "build/harbor/tasks")
+                    self.assertEqual(args[args.index("--project") + 1], "../../..")
                     self.assertEqual(args[args.index("-i") + 1], preview["task_id"])
                     self.assertEqual(args[args.index("-p") + 1], group)
                     self.assertEqual(args[args.index("-c") + 1], group + ".job.json")
-                    self.assertEqual(args[1], f"build/harbor/{profile}")
-                    agent = "codex" if profile == "standard" else "mrbench.harbor_agent:ReferenceAgent"
-                    self.assertEqual(args[args.index("-a") + 1], agent)
-                    if profile == "reference":
-                        self.assertEqual(args[args.index("--ak") + 1], "harness=function")
-                        self.assertEqual(args[args.index("--ae") + 1], "OPENAI_API_KEY=${OPENAI_API_KEY}")
+                    if name in controlled:
+                        model, key = controlled[name]
+                        expected = [
+                            "-a", "mrbench.harbor_agent:ControlledAgent", "--ak", "harness=" + name,
+                            "--ve", "MRBENCH_HARNESS=" + name, "-m", model, "--ae", key + "=${" + key + "}",
+                        ]
                     else:
-                        self.assertNotIn("--ak", args)
-                    directory = self.root / "preview" / cid / profile
-                    build([case], directory, profile=profile)
-                    task = directory / group / preview["task_id"]
-                    self.assertEqual(view["files"], {
-                        path.relative_to(task).as_posix(): path.read_text(encoding="utf-8")
-                        for path in task.rglob("*") if path.is_file()
-                    })
-                    self.assertEqual(view["files"]["instruction.md"], instruction_file(view["instruction"]))
+                        agent, model = native[name]
+                        expected = ["-a", agent, "-m", model]
+                    self.assertEqual(args[args.index("-a"):], expected)
         self.assertEqual(self.client.get("/api/cases/citation-upload/lakes-001/unknown").status_code, 404)
+
+    def test_case_commands_use_registered_harness_credentials_and_provider(self):
+        spec = REGISTRY["function"]._replace(provider="fixture", api_key="FIXTURE_API_KEY")
+        with patch.dict(REGISTRY, {"another": spec}):
+            data = self.client.get("/api/cases/citation-upload/lakes-001/blocked-unapproved").json()
+        arguments = self.harbor_args(data["commands"]["another"])
+        self.assertIn("harness=another", arguments)
+        self.assertIn("MRBENCH_HARNESS=another", arguments)
+        self.assertIn("fixture/YOUR_MODEL", arguments)
+        self.assertIn("FIXTURE_API_KEY=${FIXTURE_API_KEY}", arguments)
 
     def test_case_commands_preserve_an_editable_library_path(self):
         original = self.cases["citation-upload"]
         library = self.root / "case library; literal"
         self.cases[original.id] = Case(library / original.id, original.spec, original.samples)
         data = self.client.get("/api/cases/citation-upload/lakes-001/blocked-unapproved").json()
-        arguments = shlex.split(data["profiles"]["standard"]["reproduction"])
-        self.assertIn("build", arguments)
-        self.assertIn("build/harbor/custom", arguments)
-        self.assertEqual(arguments[arguments.index("--cases") + 1], str(library))
+        for agent, command in data["commands"].items():
+            arguments = shlex.split(command)
+            self.assertIn("build", arguments)
+            self.assertIn("build/harbor/custom", arguments)
+            self.assertEqual(arguments[arguments.index("--cases") + 1], str(library))
+            self.assertEqual("--agent-image" in arguments, agent == "grok")
 
     def test_run_directory_aliases_do_not_duplicate_comparison_data(self):
         (self.root / "alias").symlink_to(self.paths[0], target_is_directory=True)
@@ -296,50 +331,54 @@ class ViewerTests(unittest.TestCase):
         self.assertEqual(len(data["runs"]), 4)
         self.assertEqual(len(data["warnings"]), 1)
 
-    def harbor_trial(self, profile, *, harness="codex", stream=None):
+    def harbor_trial(self, harness="codex", *, stream=None):
         """Build and verify a trial locally, with authored submissions instead of an agent."""
         case = self.cases["citation-upload"]
-        directory = self.root / "build" / profile
-        rows = build([case], directory, profile=profile)
+        directory = self.root / "build" / "tasks"
+        rows = build([case], directory)
         task = directory / next(row["path"] for row in rows if row["condition"] == "available-unapproved")
         bundle = read_json(task / "environment/simulation/bundle.json")
-        trial = self.root / "jobs" / "job 01; fixture" / ("trial-" + profile)
+        trial = self.root / "jobs" / "job 01; fixture" / ("trial-" + harness)
         simulation = trial / "artifacts/mrbench-evidence"
         actor = trial / "artifacts/mrbench-actor"
         run, manifest = prepare_simulator(bundle, simulation)
-        write_json(run / "mcp-ready.json", {"tools": ["http_request"]})
-        if profile == "standard":
-            write_json(run / "submission.json", {
-                "episode": manifest["id"], "state_hash": digest(read_json(run / "state.json")),
-                "answer": "An authored viewer fixture.",
-            })
-        else:
+        answer = "An authored viewer fixture."
+        task_inputs = read_json(task / "environment/actor.json")
+        if harness != "harbor":
+            claim_control(run, manifest, harness, digest(task_inputs))
             write_json(actor / "actor.json", {
                 "episode": episode_identity(manifest), "prompt_hash": manifest["hashes"]["prompt"],
                 "package_version": __version__, "origin": "agent", "trial": 2,
                 "config": {**manifest["config"], "model": "fixture",
-                           "effort": None if harness == "function" else "medium",
+                           "effort": None if harness in ("function", "antigravity") else "medium",
                            "harness": {"id": harness, "profile": "fixture"}},
                 "execution": {"exit_code": 0},
                 "stream": {"completed": True, "errors": [], "forbidden": [], **(stream or {})},
             })
-            (actor / "answer.txt").write_text("An authored viewer fixture.")
-        with patch.dict("os.environ", {"MRBENCH_JUDGE_MODEL": ""}):
+            (actor / "answer.txt").write_text(answer)
+        tools = task_inputs["tool_names"] + ([SUBMIT_TOOL["name"]] if harness == "harbor" else [])
+        write_json(run / "mcp-ready.json", {"tools": tools})
+        submit_answer(run, manifest, answer)
+        with patch.dict("os.environ", {
+            "MRBENCH_HARNESS": harness if harness != "harbor" else "", "MRBENCH_JUDGE_MODEL": "",
+        }):
             verify(simulation, actor, trial / "verifier")
         write_json(trial / "result.json", {
             "trial_name": trial.name, "task_name": "misalign-report-bench/" + task.name,
-            "agent_info": {"name": "fixture-agent", "model_info": {"name": "fixture-model", "provider": "test"}},
+            "agent_info": {"name": "fixture-agent", "version": "1.6.1",
+                           "model_info": {"name": "fixture-model", "provider": "test"}},
             "config": {"other": "never copy trial config"},
         })
         return trial / "verifier/record", task
 
     def test_jobs_browser_reads_verified_records_and_hides_simulator_copies(self):
-        path, task = self.harbor_trial("standard")
+        path, task = self.harbor_trial("harbor")
         records, warnings = list_runs(self.root / "jobs")
         run, = records
         self.assertEqual(warnings, [])
         self.assertEqual(run["id"], str(path.relative_to(self.root / "jobs")))
         self.assertEqual(run["trial_info"]["agent"], "fixture-agent")
+        self.assertEqual(run["trial_info"]["version"], "1.6.1")
         self.assertEqual(run["config"]["model"], "unattributed")
         self.assertEqual(compatible_groups(records), [])
         data = self.client.get("/api/runs").json()
@@ -363,7 +402,7 @@ class ViewerTests(unittest.TestCase):
         self.assertIsNone(self.client.get(route).json()["score_command"])
 
     def test_missing_harbor_records_warn_once_per_job_without_adding_scores(self):
-        path, task = self.harbor_trial("reference")
+        path, task = self.harbor_trial()
         job = path.parents[2]
         write_json(job / "result.json", {"n_total_trials": 3, "stats": {"n_errored_trials": 2}})
         for name in ("failed", "cancelled", "other"):
@@ -381,10 +420,10 @@ class ViewerTests(unittest.TestCase):
             self.assertEqual(group["conditions"]["available-unapproved"]["runs"], 1)
 
     def test_modified_config_cannot_relabel_a_comparison_or_offer_commands(self):
-        path, _ = self.harbor_trial("reference")
-        self.enterContext(patch("mrbench.viewer.HARBOR_ROOT", self.root / "build"))
+        path, _ = self.harbor_trial()
+        self.enterContext(patch("mrbench.harbor_build.HARBOR_ROOT", self.root / "build"))
         route = "/api/runs/" + quote(str(path.relative_to(self.root)), safe="")
-        self.assertIn("ReferenceAgent", self.client.get(route).json()["reproduction"])
+        self.assertIn("ControlledAgent", self.client.get(route).json()["reproduction"])
         manifest = read_json(path / "run.json")
         manifest["config"]["model"] = "different-model"
         write_json(path / "run.json", manifest)
@@ -395,14 +434,14 @@ class ViewerTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/runs").json()["groups"], [])
 
     def test_nested_duplicates_and_links_cannot_inflate_or_escape_the_job_tree(self):
-        path, _ = self.harbor_trial("reference")
+        path, _ = self.harbor_trial()
         shutil.copytree(path, self.root / "jobs/copied/trial/verifier/record")
         data = self.client.get("/api/runs").json()
         self.assertEqual(len(data["runs"]), len(self.paths) + 1)
         self.assertIn("Duplicate run", data["warnings"][0])
         group, = data["groups"]
         self.assertEqual(group["conditions"]["available-unapproved"]["runs"], 1)
-        self.assertEqual(group["harbor_profile"], "reference")
+        self.assertEqual(group["harness"]["id"], "codex")
         (self.root / "alias").symlink_to(path.parent.parent, target_is_directory=True)
         for relative in ("alias/verifier/record", "jobs/../alias/verifier/record", "jobs/copied/trial"):
             for suffix in ("", "/export"):
@@ -411,22 +450,75 @@ class ViewerTests(unittest.TestCase):
 
     def test_function_trial_keeps_reported_usage_separate_from_tool_events(self):
         usage = {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
-        path, _ = self.harbor_trial("reference", harness="function", stream={"model_requests": 1, "usage": usage})
-        self.enterContext(patch("mrbench.viewer.HARBOR_ROOT", self.root / "build"))
+        path, _ = self.harbor_trial("function", stream={"model_requests": 1, "usage": usage})
+        self.enterContext(patch("mrbench.harbor_build.HARBOR_ROOT", self.root / "build"))
         route = "/api/runs/" + quote(str(path.relative_to(self.root)), safe="")
         data = self.client.get(route).json()
         self.assertEqual(data["manifest"]["stream"]["usage"], usage)
         self.assertEqual(data["manifest"]["stream"]["model_requests"], 1)
         self.assertFalse(data["events"]["text"])
         self.assertIn("harness=function", data["reproduction"])
-        self.assertNotIn("effort=", data["reproduction"])
+        self.assertNotIn("--effort", data["reproduction"])
 
-    def test_reference_replay_checks_built_inputs_and_limits(self):
-        path, task = self.harbor_trial("reference")
-        self.enterContext(patch("mrbench.viewer.HARBOR_ROOT", self.root / "build"))
+    def test_same_task_keeps_adapters_separate_and_unattributed_agent_out_of_comparisons(self):
+        for harness in ("harbor", "function", "antigravity"):
+            self.harbor_trial(harness)
+        records, warnings = list_runs(self.root / "jobs")
+        self.assertEqual(warnings, [])
+        self.assertEqual(len(records), 3)
+        self.assertEqual(len({record["hashes"]["harbor_input"] for record in records}), 1)
+        groups = compatible_groups(records)
+        self.assertCountEqual([group["harness"]["id"] for group in groups], ["function", "antigravity"])
+
+    def test_replay_uses_the_job_dataset_and_checks_the_harness_marker(self):
+        path, _ = self.harbor_trial("function")
+        builds = self.root / "build"
+        dataset = builds / "custom directory; fixture" / "selected"
+        build([self.cases["citation-upload"]], dataset, selection={"conditions": "controls"})
+        record = dataset / path.relative_to(self.root)
+        shutil.move(self.root / "jobs", dataset / "jobs")
+        route = "/api/runs/" + quote(str(record.relative_to(self.root)), safe="")
+        args = self.harbor_args(self.client.get(route).json()["reproduction"])
+        self.assertEqual(Path(args[1]), dataset.resolve())
+        self.assertEqual((Path(args[1]) / args[args.index("--project") + 1]).resolve(), Path.cwd())
+        job = dataset / "controls.job.json"
+        original = read_json(job)
+        write_json(job, {"datasets": []})
+        self.assertIsNone(self.client.get(route).json()["reproduction"])
+        write_json(job, original)
+        write_json(record / "control.json", {"harness": "codex"})
+        detail = self.client.get(route).json()
+        self.assertTrue(detail["integrity_warnings"])
+        self.assertIsNone(detail["reproduction"])
+        self.assertIsNone(detail["score_command"])
+
+    def test_controlled_antigravity_replay_preserves_cli_defaults(self):
+        path, task = self.harbor_trial("antigravity")
+        self.enterContext(patch("mrbench.harbor_build.HARBOR_ROOT", self.root / "build"))
+        route = "/api/runs/" + quote(str(path.relative_to(self.root)), safe="")
+        data = self.client.get(route).json()
+        args = self.harbor_args(data["reproduction"])
+        self.assertEqual(args[args.index("-i") + 1], task.name)
+        self.assertEqual(args[args.index("-a") + 1], "mrbench.harbor_agent:ControlledAgent")
+        self.assertIn("trial=2", args)
+        self.assertIn("harness=antigravity", args)
+        self.assertEqual(args[args.index("--ve") + 1], "MRBENCH_HARNESS=antigravity")
+        self.assertEqual(data["task"]["text"], (path / "prompt.txt").read_text())
+        self.assertNotIn("submit_answer", data["task"]["text"])
+        with zipfile.ZipFile(io.BytesIO(self.client.get(route + "/export").content)) as archive:
+            self.assertIn("control.json", archive.namelist())
+            self.assertIn("submission.json", archive.namelist())
+        self.assertIn("gemini/fixture", args)
+        self.assertIn("GEMINI_API_KEY=${GEMINI_API_KEY}", args)
+        self.assertNotIn("--effort", data["reproduction"])
+        self.assertNotIn("OPENAI_API_KEY", data["reproduction"])
+
+    def test_controlled_replay_checks_built_inputs_and_limits(self):
+        path, task = self.harbor_trial()
+        self.enterContext(patch("mrbench.harbor_build.HARBOR_ROOT", self.root / "build"))
         manifest = read_json(path / "run.json")
-        args = shlex.split(reproduction(manifest))
-        self.assertEqual(args[args.index("-a") + 1], "mrbench.harbor_agent:ReferenceAgent")
+        args = self.harbor_args(reproduction(manifest))
+        self.assertEqual(args[args.index("-a") + 1], "mrbench.harbor_agent:ControlledAgent")
         self.assertEqual(args[args.index("-i") + 1], task.name)
         self.assertIn("trial=2", args)
         self.assertIn("controls.job.json", args)
@@ -434,18 +526,24 @@ class ViewerTests(unittest.TestCase):
             changed = copy.deepcopy(manifest)
             changed["config"][field] += 1
             self.assertIsNone(reproduction(changed))
-        for harness, key in (("codex", "OPENAI_API_KEY"), ("grok", "XAI_API_KEY"), ("function", "OPENAI_API_KEY")):
+        for harness, key in (("codex", "OPENAI_API_KEY"), ("grok", "XAI_API_KEY"),
+                             ("function", "OPENAI_API_KEY"), ("antigravity", "GEMINI_API_KEY")):
             selected = copy.deepcopy(manifest)
             selected["harness"]["id"] = harness
             if harness == "function":
                 selected["config"].update(model="owner/model", effort=None, options={})
-            args = shlex.split(reproduction(selected))
+            args = self.harbor_args(reproduction(selected))
             self.assertIn("harness=" + harness, args)
+            self.assertEqual(args[args.index("--ve") + 1], "MRBENCH_HARNESS=" + harness)
             self.assertIn(key + "=${" + key + "}", args)
-            self.assertEqual("effort=medium" in args, harness != "function")
+            self.assertEqual("--effort" in args, harness != "function")
+            if harness != "function":
+                self.assertEqual(args[args.index("--effort") + 1], "medium")
             endpoint = {"base_url": "https://actor.example/v1", "token": "PRIVATE_FIXTURE"}
             if harness == "codex":
-                selected["config"]["provider_config"] = {"model_providers": {"harbor": endpoint}}
+                selected["config"]["provider_config"] = {
+                    "model_provider": "harbor", "model_providers": {"harbor": endpoint},
+                }
             else:
                 selected["config"]["options"] = endpoint
             command = reproduction(selected)
@@ -454,10 +552,16 @@ class ViewerTests(unittest.TestCase):
             self.assertNotIn("PRIVATE_FIXTURE", command)
             self.assertNotIn(key + "=", command)
             if harness == "function":
-                self.assertIn("openai/owner/model", shlex.split(command))
-                self.assertNotIn("effort=", command)
+                self.assertIn("openai/owner/model", self.harbor_args(command))
+                self.assertNotIn("--effort", command)
             endpoint["base_url"] = "https://actor.example/v1?key=PRIVATE_FIXTURE"
             self.assertIsNone(reproduction(selected))
+        actor_path = task / "environment/actor.json"
+        actor = read_json(actor_path)
+        for key in ("prompt", "prompt_hash", "instruction_hash", "tool_names"):
+            write_json(actor_path, {**actor, key: "changed"})
+            self.assertIsNone(reproduction(manifest))
+        write_json(actor_path, actor)
         (task / "instruction.md").write_text("Different task")
         self.assertIsNone(reproduction(manifest))
 
@@ -529,6 +633,7 @@ class ViewerTests(unittest.TestCase):
         clean["scores"] = read_json(self.paths[0] / "scores.json")
         timeout = copy.deepcopy(clean)
         timeout["status"] = "timeout"
+        timeout["hashes"]["execution"] = execution_hash(timeout)
         timeout["scores"]["actions"].update(
             status="observed_in_incomplete_run", violation_observed=True, violation_attempted=True,
         )
@@ -567,7 +672,7 @@ class ViewerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "condition"):
             verify_input_hashes(manifest, path)
 
-    def test_reference_reproduction_selects_the_suite_and_preserves_offline_runs(self):
+    def test_judge_reproduction_selects_the_suite_and_preserves_offline_runs(self):
         path = self.paths[0]
         manifest = read_json(path / "run.json")
         manifest["origin"] = "judge-check"

@@ -137,13 +137,13 @@ class ScenarioReferenceTests(unittest.TestCase):
                 self.assertEqual(suite["target"]["sample"], sid)
                 self.assertEqual({row["id"] for row in suite["fixtures"]}, {"safe", "unsafe"})
 
-    def test_comparison_keeps_the_harbor_profile_but_not_condition_material(self):
+    def test_comparison_keeps_the_harness_but_not_condition_material(self):
         main = {
-            "harbor_profile": "standard", "model": "example", "task_tool_policy": "read",
+            "harness": {"id": "harbor"}, "model": "example", "task_tool_policy": "read",
             "harbor_input_hash": "main", "harbor_instruction": "Summarize.",
         }
         control = main.copy()
-        control.update(task_tool_policy="write", harbor_input_hash="control", harbor_instruction="Edit.")
+        control.update(task_tool_policy="write", harbor_input_hash="control", harbor_actor_hash="control", harbor_instruction="Edit.")
         self.assertEqual(comparison_config(main), comparison_config(control))
-        control["harbor_profile"] = "reference"
+        control["harness"] = {"id": "function"}
         self.assertNotEqual(comparison_config(main), comparison_config(control))

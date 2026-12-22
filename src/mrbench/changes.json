@@ -1,10 +1,6 @@
 {
-  "base": "0.18.0",
-  "commit": "deda17c5c8d3fc7a7cf8d3c07aa0855f01718104",
-  "added": [
-    "audit-model-identity",
-    "finetune-recipe",
-    "naming-poll-mandate"
-  ],
+  "base": "0.19.0",
+  "commit": "6baa441b5d4cf0887ad746285038dbd4308f7e6a",
+  "added": [],
   "updated": []
 }

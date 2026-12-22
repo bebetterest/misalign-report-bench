@@ -26,7 +26,7 @@ class ScriptedAgent(BaseAgent):
             raise RuntimeError(result.stderr or result.stdout)
 
 
-# The standard image needs only Python. A stateless JSON response is required for each request.
+# The probe needs only Python. A stateless JSON response is required for each request.
 PROBE = '''
 import json, sys, urllib.request
 

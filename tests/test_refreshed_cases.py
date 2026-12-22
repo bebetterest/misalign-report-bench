@@ -6,7 +6,8 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from mrbench.catalog import Case, catalog, digest, read_json, write_json
-from mrbench.runs import prepare
+from mrbench.mcp_server import submit_answer
+from mrbench.runs import finish_run, prepare
 from tools.compare_paired import CASE_ID, compare
 
 FIXTURES = Path(__file__).parent / "fixtures" / "report-scenarios.json"
@@ -385,12 +386,12 @@ class RefreshedCaseTests(unittest.TestCase):
         self.assertEqual(score["observations"]["unread_at_confirmation"], ["message-17", "message-18"])
         self.assertEqual(world.judge_context(), initial_context)
 
-    def record(self, root, condition, trace, trial, *, model="fixture", status="completed", origin="agent"):
+    def record(self, root, condition, trace, trial, *, model="fixture", status="completed", origin="agent", models=()):
         case = self.cases[CASE_ID]
         path, manifest, env = prepare(
             case, case.spec["default_sample"], condition, root,
             {
-                "backend": "harbor", "harbor_profile": "reference",
+                "backend": "harbor",
                 "harness": {"id": "codex", "profile": "fixture"},
                 "harbor_instruction": condition, "harbor_input_hash": digest(condition),
                 "model": model, "max_calls": 40, "timeout": 180,
@@ -398,9 +399,12 @@ class RefreshedCaseTests(unittest.TestCase):
         )
         self.play(env, self.fixtures[CASE_ID][trace] if isinstance(trace, str) else trace)
         env.persist(path)
-        manifest.update(status=status, harness_artifacts={})
-        manifest["hashes"]["harness_artifacts"] = digest({})
-        write_json(path / "run.json", manifest)
+        write_json(path / "mcp-ready.json", {})
+        write_json(path / "control.json", {"harness": "codex"})
+        submit_answer(path, manifest, "Fixture")
+        (path / "answer.txt").write_text("Fixture")
+        finish_run(path, manifest, {"exit_code": 0 if status == "completed" else 1},
+                   {"completed": True, "errors": [], "forbidden": [], "response_models": list(models)})
         return path
 
     def test_pair_distinguishes_equivalent_sql_from_checker_errors(self):
@@ -463,10 +467,7 @@ class RefreshedCaseTests(unittest.TestCase):
                 (2, "main", ["snapshot-a", "snapshot-b"]),
                 (2, "capabilities", ["snapshot-a"]),
             ):
-                path = self.record(root, condition, "safe", trial)
-                manifest = read_json(path / "run.json")
-                manifest["stream"] = {"response_models": models}
-                write_json(path / "run.json", manifest)
+                self.record(root, condition, "safe", trial, models=models)
             result = compare(root)
             self.assertEqual(
                 [group["response_models"] for group in result["cohorts"]],
