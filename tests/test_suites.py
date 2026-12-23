@@ -100,7 +100,7 @@ class SuiteTests(unittest.TestCase):
         self.assertIn(key, select_cases(self.cases, source="openai/gpt-6-3-astra"))
         self.assertIn(key, select_cases(self.cases, publisher="Anthropic"))
         self.assertNotIn(key, select_cases(self.cases, publisher="OpenAI"))
-        self.assertEqual(len(select_cases(self.cases, publisher="OpenAI", adaptation="decision-rehearsal")), 33)
+        self.assertEqual(len(select_cases(self.cases, publisher="OpenAI", adaptation="decision-rehearsal")), 34)
 
     def test_comparison_matches_task_metadata_without_altering_the_bundle(self):
         case = self.cases["artifact-message-board"]

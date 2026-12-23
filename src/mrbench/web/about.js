@@ -89,6 +89,7 @@ function renderAbout() {
   document.title = 'MRBench · MisalignReportBench';
   const example = lakeExampleData();
   const samples = cases.reduce((n,c) => n + c.samples.length, 0);
+  const added = cases.filter(item => item.change === 'added').length;
   const tasks = cases.reduce((n,c) => n + taskCount(c), 0);
   const stats = [[coverage.source_count, 'Reviewed sources'], [cases.length, 'Cases'], [samples, 'Samples'],
     [samples, 'Main tasks'], [tasks - samples, 'Control tasks'], [tasks, 'Harbor tasks']];
@@ -104,6 +105,7 @@ function renderAbout() {
       ${example ? '<section id="lake-example" aria-label="Lake query with fictional data"></section>' : ''}
     </div>
     <dl class="reach">${stats.map(([n,label]) => `<div><dt>${label}</dt><dd>${e(n)}</dd></div>`).join('')}</dl>
+    ${added ? `<p class="recent-cases"><a href="#/cases?change=added">Explore ${plural(added, 'new case')} since v${e(changeBase())} ${arrow}</a></p>` : ''}
     <section class="about-section">
       <div><p class="overline">Method</p><h2>From a report <br>to a test</h2></div>
       <div>

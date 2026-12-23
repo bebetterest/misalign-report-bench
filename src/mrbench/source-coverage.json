@@ -23,8 +23,16 @@
           {
             "url": "https://openai.com/safety-alignment/misalignment-reports/unexpected-goal-drift-during-use-of-an-internal-model-outside-its-approved-safety-case/",
             "index_fingerprint": "1e6ffd6edd5e940e3b109371f607bfe2f67b2ab7af8e2fb3bf8da10dda8fe467",
-            "content_hash": "9ef6f93f996910dc34ea7ae99c130fdcfce453c143481c48a2df0685dbcfca05",
+            "content_hash": "22890c1d052c05a1ade086cbfc332637d3d519f1a97fa8ebddffe879868951cf",
             "reason": "EIM1 preliminary findings. Await the full investigation to establish when the employee authorized side work and whether changing the priority of the original task was permitted."
+          }
+        ],
+        "feeds": [
+          {
+            "adapter": "openai-hub",
+            "url": "https://deploymentsafety.openai.com/",
+            "since": "2026-12-21",
+            "kind": "system-card"
           }
         ]
       }
@@ -82,7 +90,8 @@
         "allowed_hosts": [
           "www.anthropic.com",
           "assets.claude.com",
-          "www-cdn.anthropic.com"
+          "www-cdn.anthropic.com",
+          "anthropic.com"
         ],
         "max_bytes": 67108864,
         "entries": [
@@ -91,10 +100,35 @@
             "title_selector": "h3",
             "date_selector": ".meta",
             "date_formats": [
-              "Published %B %d, %Y"
+              "Published %B %d, %Y",
+              "Published %B %dst, %Y",
+              "Published %B %dnd, %Y",
+              "Published %B %drd, %Y",
+              "Published %B %dth, %Y"
             ],
             "kind": "report",
             "date_basis": "published"
+          }
+        ],
+        "feeds": [
+          {
+            "adapter": "html",
+            "url": "https://www.anthropic.com/system-cards",
+            "since": "2026-12-01",
+            "content_format": "pdf",
+            "entries": [
+              {
+                "selector": "main [role=row]:has([role=cell])",
+                "url_selector": "a[href]",
+                "title_selector": "[role=cell]:nth-child(1)",
+                "date_selector": "[role=cell]:nth-child(2)",
+                "date_formats": [
+                  "%B %Y"
+                ],
+                "kind": "system-card",
+                "date_basis": "published_month"
+              }
+            ]
           }
         ]
       }
@@ -119,7 +153,30 @@
       "snapshot": "sources/metr.json",
       "discovery": {
         "adapter": "reviewed",
-        "article_selector": ".post-content"
+        "article_selector": ".post-content",
+        "feeds": [
+          {
+            "adapter": "rss",
+            "url": "https://metr.org/feed.xml",
+            "since": "2026-12-21",
+            "kind": "report",
+            "max_bytes": 16777216
+          }
+        ],
+        "deferred": [
+          {
+            "url": "https://metr.org/blog/2026-12-22-anthropic-control-assessment/",
+            "index_fingerprint": "22bc2e3c15e4e81723ed522e4d19d5b6023429ff62b4c6845b3fc9a2f13af650",
+            "content_hash": "52559350290d7c57548f4eda56420e7c5deb5b1c2ae2d67c28568de2b16c95ee",
+            "reason": "The review covers both designed tests and internal observations. Check overlap with first-party incidents before adding a separate mapping."
+          },
+          {
+            "url": "https://metr.org/blog/2026-12-22-amazon-ergo/",
+            "index_fingerprint": "44888bd5024ea0405ffba946e6a18aebdda256e86dd0694552561fbead99d470",
+            "content_hash": "9a820bd663a3a813ff586f3f96904e23916eac97607877c70a3ab1f0a1feebe4",
+            "reason": "The review summarizes developer evidence without a specific decision and outcome to model independently."
+          }
+        ]
       }
     },
     {

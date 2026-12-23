@@ -265,9 +265,10 @@ function matchingCases(except) {
       item.summary, item.scenario_review.tested_mechanism, adaptation(item)].join(' ').toLowerCase().includes(search);
   });
   const sort = query.get('sort');
+  const dateFor = item => sourceDate(originalSource(item) || item.source);
   return items.sort((a, b) => {
     if (sort === 'tasks') return visibleTasks(b) - visibleTasks(a);
-    if (sort === 'updated') return b.source.updated.localeCompare(a.source.updated);
+    if (sort === 'updated') return dateFor(b).localeCompare(dateFor(a));
     if (sort === 'title') return a.title.localeCompare(b.title);
     return Object.keys(b.suites).length - Object.keys(a.suites).length || a.id.localeCompare(b.id);
   });
@@ -362,13 +363,13 @@ function overviewPanel(item, conditionLinks) {
   const related = cases.filter(c => c.id !== item.id && report?.case_ids.includes(c.id));
   return `<div class="review-layout">
     <div class="review-content">
-      <article class="citation"><p class="eyebrow">Primary source · ${e(providerName(item))} · ${e(shortDate(source.updated))}</p>
+      <article class="citation"><p class="eyebrow">Primary source · ${e(providerName(item))} · ${e(shortDate(source.updated))}${report?.revised ? ` · Revised ${e(shortDate(report.revised))}` : ''}</p>
         ${safeLink(source.url, source.title, 'source-title')}
         ${status ? badge(evidence[status] || status, 'info') : ''}
         <p>${e(source.scope)}</p>
         ${report ? `<a class="source-map" href="#/sources?entry=${encodeURIComponent(report.source_key)}">View source mapping ${arrow}</a>` : ''}
         ${[report?.attribution_note, report?.source_access_note, locator?.join(' · ')].filter(Boolean).map(note => `<p class="note">${e(note)}</p>`).join('')}
-        ${(source.supporting_sources || []).map(ref => `<p class="note">Supporting source · ${safeLink(ref.url,ref.title)}</p>`).join('')}
+        ${(source.supporting_sources || []).map(ref => `<p class="note">Supporting source · ${safeLink(ref.url,ref.title)}${ref.scope ? ` · ${e(ref.scope)}` : ''}</p>`).join('')}
       </article>
       <h2>Scenario design</h2>
       <p>${review.fidelity === 'decision-rehearsal'

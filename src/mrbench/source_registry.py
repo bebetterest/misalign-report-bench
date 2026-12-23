@@ -5,7 +5,7 @@ report; it never edits snapshots, cases, tasks, scores or saved model runs.
 """
 
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from hashlib import sha256
 from urllib.parse import urljoin, urlsplit, urlunsplit
@@ -112,6 +112,8 @@ def load_registry(path=SOURCE_INDEX):
                 raise ValueError(f"Source IDs must be unique inside {pid}")
             local_ids.add(sid)
             canonical_url(source.get("url"))
+            if "resolved_url" in source:
+                canonical_url(source["resolved_url"])
             if source.get("evidence_status") not in EVIDENCE_STATUSES:
                 raise ValueError("Every source requires an explicit evidence status")
             if not isinstance(source.get("title"), str) or not source["title"].strip():
@@ -122,9 +124,12 @@ def load_registry(path=SOURCE_INDEX):
                     "Duplicate reviewed source identity; use url-title for intentionally shared URLs"
                 )
             identities.add(identity)
-            if not isinstance(source.get("updated"), str):
-                raise ValueError("Every source requires an ISO date")
-            datetime.strptime(source["updated"], "%Y-%m-%d")
+            for field in ("updated", "revised"):
+                if field == "revised" and field not in source:
+                    continue
+                value = source.get(field)
+                if not isinstance(value, str) or date.fromisoformat(value).isoformat() != value:
+                    raise ValueError(f"Source {field} must be a YYYY-MM-DD date")
             if not isinstance(source.get("related_sources", []), list) or any(
                 not isinstance(ref, dict) or not isinstance(ref.get("source_key"), str)
                 for ref in source.get("related_sources", [])
@@ -177,19 +182,21 @@ def index_fingerprint(entry):
     return digest({key: entry.get(key) for key in ("url", "title", "updated", "kind")})
 
 
-def parse_index(html, index_url, rules):
+def parse_index(html, index_url, rules, *, since=None):
     """CSS selectors describe entries; no website-specific Python branches."""
     from bs4 import BeautifulSoup
     from soupsieve.util import SelectorSyntaxError
 
     soup = BeautifulSoup(html, "html.parser")
     discovered = {}
+    matched = False
     if not isinstance(rules, list) or not rules:
         raise ValueError("HTML discovery requires entry selectors")
     for rule in rules:
         try:
             rows = soup.select(rule["selector"])
             for row in rows:
+                matched = True
                 link = (
                     row.select_one(rule["url_selector"])
                     if rule.get("url_selector")
@@ -206,7 +213,6 @@ def parse_index(html, index_url, rules):
                     )
                 title = " ".join(title_node.get_text(" ", strip=True).split())
                 entry = {
-                    "url": canonical_url(urljoin(index_url, link["href"])),
                     "title": title,
                     "kind": rule["kind"],
                     "updated": None,
@@ -226,23 +232,29 @@ def parse_index(html, index_url, rules):
                     formats = rule.get("date_formats", ["%Y-%m-%d"])
                     for fmt in formats:
                         try:
-                            entry["updated"] = (
-                                datetime.strptime(value, fmt).date().isoformat()
-                            )
+                            published = datetime.strptime(value, fmt).date()
                             break
                         except ValueError:
                             continue
-                    if entry["updated"] is None:
+                    else:
                         raise ValueError(
                             "An index date does not match its configured formats"
                         )
+                    # Keep month-only labels distinct from exact publication days.
+                    precision = 7 if entry["date_basis"] == "published_month" else 10
+                    entry["updated"] = published.isoformat()[:precision]
+                    if since and entry["updated"] < since.isoformat()[:precision]:
+                        continue
+                elif since:
+                    raise ValueError("A dated feed requires a date selector")
+                entry["url"] = canonical_url(urljoin(index_url, link["href"]))
                 identity = entry_identity(entry)
                 if identity in discovered and discovered[identity] != entry:
                     raise ValueError("Conflicting metadata for a duplicate source URL")
                 discovered[identity] = entry
         except (KeyError, TypeError, ValueError, SelectorSyntaxError) as exc:
             raise ValueError(f"Invalid HTML discovery entry: {exc}") from exc
-    if not discovered:
+    if not matched:
         raise ValueError(
             "No source entries matched; review the website selectors instead of accepting an empty index"
         )
@@ -292,11 +304,123 @@ def _fetch(client, url, hosts, *, binary=False, max_bytes=2 * 1024 * 1024):
                 chunks.append(chunk)
             body = b"".join(chunks)
             return (
-                body
+                (body, url)
                 if binary
                 else body.decode(response.encoding or "utf-8", errors="replace")
             )
     raise ValueError("Source page exceeded the redirect limit")
+
+
+def _index_error(exc, url, stage="index"):
+    return {
+        "stage": stage,
+        "url": url,
+        "error_type": type(exc).__name__,
+        "message": str(exc) if isinstance(exc, ValueError) else "Source fetch/adapter failed",
+    }
+
+
+def _discover(client, provider, hosts, result, content):
+    """Compare the main list before adding leads from independent feeds."""
+    config = provider.get("discovery", {})
+    adapter = config.get("adapter")
+    identity_for = entry_identity
+    if adapter == "openai-reports":
+        from .openai_index import parse_report_index, report_identity
+
+        identity_for = report_identity
+    elif adapter not in ("html", "reviewed"):
+        raise ValueError("Unknown source discovery adapter")
+    urls = (
+        config.get("index_urls", [provider["index_url"]])
+        if adapter != "reviewed"
+        else []
+    )
+    feeds = config.get("feeds", [])
+    if not isinstance(feeds, list) or not all(isinstance(feed, dict) for feed in feeds):
+        raise ValueError("Supplemental feeds must be a list of objects")
+    if adapter == "reviewed" and not feeds:
+        result["discovery_scope"] = "Previously reviewed URLs only. Check publisher indexes separately."
+    if (adapter != "reviewed" and not urls) or len(urls) + len(feeds) > 10:
+        raise ValueError("Configure at most ten explicit index and feed pages")
+    known = {identity_for(source): source for source in provider["sources"]}
+    discovered = {}
+    try:
+        for url in urls:
+            html = _fetch(client, url, hosts)
+            entries = (
+                parse_report_index(html, url)
+                if adapter == "openai-reports"
+                else parse_index(html, url, config["entries"])
+            )
+            for entry in entries:
+                if urlsplit(entry["url"]).hostname not in hosts:
+                    raise ValueError("An index entry left the configured website hosts")
+                identity = identity_for(entry)
+                if identity in discovered and discovered[identity] != entry:
+                    raise ValueError("Conflicting metadata across index pages")
+                discovered[identity] = entry
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        result["errors"].append(_index_error(exc, url))
+        discovered.clear()
+    for identity, source in known.items():
+        if identity in discovered:
+            continue
+        expected = adapter != "reviewed" and source.get("discovery_scope") != "supplemental"
+        if expected:
+            if not result["errors"]:
+                result["not_listed"].append({"id": source["id"], "url": source["url"]})
+            if not content:
+                continue
+        # A missing row or a broken index need not prevent a direct article check.
+        entry = {
+            key: source[key]
+            for key in ("url", "title", "kind", "updated", "date_basis", "discovery_identity")
+            if key in source
+        }
+        if expected:
+            entry["index_status"] = "unavailable" if result["errors"] else "not_listed"
+        if urlsplit(entry["url"]).hostname not in hosts:
+            raise ValueError("Reviewed article left the configured website hosts")
+        discovered[identity] = entry
+    if feeds:
+        from .source_feeds import supplemental_entries
+
+        existing = [*known.values(), *discovered.values()]
+        for entry in supplemental_entries(client, feeds, hosts, existing, result["errors"]):
+            discovered.setdefault(identity_for(entry), entry)
+    deferred = {identity_for(item): item for item in config.get("deferred", [])}
+    if content:
+        # A rolling feed may drop a lead before the promised full report appears.
+        for identity, item in deferred.items():
+            if identity not in discovered:
+                entry = {key: item[key] for key in ("title", "discovery_identity", "content_format") if key in item}
+                entry["url"] = canonical_url(item["url"])
+                entry["index_status"] = "unavailable" if result["errors"] else "not_listed"
+                discovered[identity] = entry
+    if len(discovered) > 250:
+        raise ValueError(
+            "More than 250 entries found; scope the index before fetching articles"
+        )
+    return discovered, known, deferred
+
+
+def _read_article(client, entry, source, config, hosts):
+    is_pdf = (source or {}).get("content_format", entry.get("content_format")) == "pdf"
+    body = _fetch(
+        client,
+        entry["url"],
+        hosts,
+        binary=is_pdf,
+        max_bytes=config.get("max_bytes", 2 * 1024 * 1024),
+    )
+    if is_pdf:
+        body, target = body
+        if not body.startswith(b"%PDF"):
+            raise ValueError("Expected a PDF source, received another format")
+        return {"content_hash": sha256(body).hexdigest(), "resolved_url": target}
+    selector = config.get("article_selector", "article, main")
+    return {"content_hash": article_fingerprint(body, selector)}
 
 
 def check_updates(
@@ -345,101 +469,25 @@ def check_updates(
                 *config.get("allowed_hosts", []),
             }
             try:
-                adapter = config.get("adapter")
-                identity_for = entry_identity
-                if adapter == "openai-reports":
-                    from .openai_index import parse_report_index, report_identity
-
-                    identity_for = report_identity
-                elif adapter not in ("html", "reviewed"):
-                    raise ValueError("Unknown source discovery adapter")
-                urls = (
-                    config.get("index_urls", [provider["index_url"]])
-                    if adapter != "reviewed"
-                    else []
-                )
-                if adapter == "reviewed":
-                    result["discovery_scope"] = "Previously reviewed URLs only. Check publisher indexes separately."
-                if adapter != "reviewed" and not 1 <= len(urls) <= 10:
-                    raise ValueError(
-                        "Configure between one and ten explicit index pages"
-                    )
-                discovered = {}
-                for url in urls:
-                    html = _fetch(client, url, hosts)
-                    entries = (
-                        parse_report_index(html, url)
-                        if adapter == "openai-reports"
-                        else parse_index(html, url, config["entries"])
-                    )
-                    for entry in entries:
-                        if urlsplit(entry["url"]).hostname not in hosts:
-                            raise ValueError(
-                                "An index entry left the configured website hosts"
-                            )
-                        identity = identity_for(entry)
-                        if identity in discovered and discovered[identity] != entry:
-                            raise ValueError("Conflicting metadata across index pages")
-                        discovered[identity] = entry
-                for source in provider["sources"]:
-                    if (
-                        adapter == "reviewed"
-                        or source.get("discovery_scope") == "supplemental"
-                    ):
-                        entry = {
-                            key: source.get(key)
-                            for key in ("url", "title", "kind", "updated", "date_basis")
-                        }
-                        if source.get("discovery_identity"):
-                            entry["discovery_identity"] = source["discovery_identity"]
-                        if urlsplit(entry["url"]).hostname not in hosts:
-                            raise ValueError(
-                                "Reviewed article left the configured website hosts"
-                            )
-                        discovered.setdefault(identity_for(entry), entry)
-                if len(discovered) > 250:
-                    raise ValueError(
-                        "More than 250 entries found; scope the index before fetching articles"
-                    )
-                known = {
-                    identity_for(source): source for source in provider["sources"]
-                }
-                # A screening decision applies only to the reviewed version.
-                deferred = {
-                    identity_for(item): item for item in config.get("deferred", [])
-                }
+                discovered, known, deferred = _discover(client, provider, hosts, result, content)
                 body_hashes, body_errors = {}, {}
                 for identity, entry in discovered.items():
                     source = known.get(identity)
+                    decision = deferred.get(identity)
+                    if "index_status" not in entry:
+                        # Match reviewed URL aliases against their original identity.
+                        original = source or decision or entry
+                        entry["index_fingerprint"] = index_fingerprint({**entry, "url": original["url"]})
                     reasons = []
                     if content:
                         try:
                             if entry["url"] in body_errors:
                                 raise body_errors[entry["url"]]
                             if entry["url"] not in body_hashes:
-                                is_pdf = (
-                                    source is not None
-                                    and source.get("content_format") == "pdf"
+                                body_hashes[entry["url"]] = _read_article(
+                                    client, entry, source or decision, config, hosts
                                 )
-                                body = _fetch(
-                                    client,
-                                    entry["url"],
-                                    hosts,
-                                    binary=is_pdf,
-                                    max_bytes=config.get("max_bytes", 2 * 1024 * 1024),
-                                )
-                                if is_pdf:
-                                    if not body.startswith(b"%PDF"):
-                                        raise ValueError(
-                                            "Expected a PDF source, received another format"
-                                        )
-                                    body_hashes[entry["url"]] = sha256(body).hexdigest()
-                                else:
-                                    body_hashes[entry["url"]] = article_fingerprint(
-                                        body,
-                                        config.get("article_selector", "article, main"),
-                                    )
-                            entry["content_hash"] = body_hashes[entry["url"]]
+                            entry.update(body_hashes[entry["url"]])
                         except (httpx.HTTPError, ValueError, KeyError) as exc:
                             body_errors[entry["url"]] = exc
                             result["errors"].append(
@@ -455,14 +503,15 @@ def check_updates(
                                 }
                             )
                     if source is None:
-                        decision = deferred.get(identity)
-                        if not decision or decision["index_fingerprint"] != index_fingerprint(entry):
+                        if not decision:
                             result["new"].append(entry)
-                        elif not content or decision["content_hash"] == entry.get("content_hash"):
-                            result["deferred"].append({**entry, "reason": decision["reason"]})
-                        elif "content_hash" in entry:
-                            # A failed fetch is already reported as an error, not a revision.
-                            result["new"].append(entry)
+                        elif not content or "content_hash" in entry:
+                            # Compare only fresh evidence. A failed fetch stays unresolved.
+                            fields = ("index_fingerprint", "content_hash")
+                            if any(key in entry and decision[key] != entry[key] for key in fields):
+                                result["new"].append(entry)
+                            else:
+                                result["deferred"].append({**entry, "reason": decision["reason"]})
                     else:
                         entry["known_id"] = source["id"]
                         baseline = source.get("index_fingerprint")
@@ -470,9 +519,11 @@ def check_updates(
                             result["untracked"].append(
                                 {"id": source["id"], "field": "index_fingerprint"}
                             )
-                        elif index_fingerprint({**entry, "url": source["url"]}) != baseline:
+                        elif entry.get("index_fingerprint", baseline) != baseline:
                             reasons.append("index_metadata_changed")
                         if content and "content_hash" in entry:
+                            if source.get("resolved_url") and source["resolved_url"] != entry.get("resolved_url"):
+                                reasons.append("pdf_target_changed")
                             if not source.get("content_hash"):
                                 result["untracked"].append(
                                     {"id": source["id"], "field": "content_hash"}
@@ -492,11 +543,6 @@ def check_updates(
                                 }
                             )
                     result["entries"].append(entry)
-                result["not_listed"] = [
-                    {"id": s["id"], "url": s["url"]}
-                    for identity, s in known.items()
-                    if identity not in discovered
-                ]
                 if (
                     result["new"]
                     or result["changed"]
@@ -505,17 +551,7 @@ def check_updates(
                 ):
                     result["status"] = "review"
             except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
-                result["errors"].append(
-                    {
-                        "stage": "index",
-                        "error_type": type(exc).__name__,
-                        "message": (
-                            str(exc)
-                            if isinstance(exc, ValueError)
-                            else "Source fetch/adapter failed"
-                        ),
-                    }
-                )
+                result["errors"].append(_index_error(exc, provider["index_url"]))
             if result["errors"]:
                 result["status"] = "partial" if result["entries"] else "error"
             report["providers"].append(result)

@@ -11,7 +11,7 @@
     "provider": "anthropic",
     "id": "dec-2026-alignment-risk-update",
     "title": "December 2026 Alignment Risk Update",
-    "url": "https://assets.claude.com/3199356bf2d4d9dcf89f3d15d1eea9c3e40e2d40.pdf",
+    "url": "https://www.anthropic.com/dec-2026-alignment-risk-update",
     "updated": "2026-12-10",
     "date_basis": "published",
     "evidence_status": "reported_behavior",

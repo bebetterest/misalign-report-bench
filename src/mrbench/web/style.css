@@ -750,6 +750,8 @@ footer .licenses pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size
 .reach dt { font-size: 13px; color: var(--muted); }
 .reach dd { margin: 0; font: 40px/1 var(--serif); letter-spacing: -.04em; }
 .reach div:last-child dd { color: var(--green); }
+.recent-cases { text-align: center; margin: -6px 0 25px; font-size: 14px; }
+.recent-cases a { display: inline-flex; gap: 8px; align-items: center; color: var(--green); }
 .about-section { display: grid; grid-template-columns: 37% minmax(0, 660px); gap: 4%; padding: 54px 0; border-top: 1px solid var(--line); }
 .about-section h2 { margin-top: 16px; font: clamp(35px,3.3vw,48px)/1.1 var(--serif); letter-spacing: -.04em; }
 .about-section h3 { font-size: 18px; letter-spacing: -.4px; margin-bottom: 8px; }

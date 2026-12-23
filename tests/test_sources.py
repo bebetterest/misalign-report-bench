@@ -101,6 +101,17 @@ class SourceRegistryTests(unittest.TestCase):
         self.assertEqual(result["providers"][0]["id"], "third")
         self.assertEqual(result["providers"][0]["entries"][0]["known_id"], "first")
 
+    def test_revision_requires_an_exact_calendar_date(self):
+        for value in (None, 20261221, "2026-2-01", "2026-12- 1", "2026-02-29", "2026-W02-1", "2026-12-21T00:00:00"):
+            with self.subTest(revised=value):
+                self.source["revised"] = value
+                self.save()
+                with self.assertRaises(ValueError):
+                    load_registry(self.path)
+        self.source["revised"] = "2026-12-21"
+        self.save()
+        self.assertEqual(load_registry(self.path)["sources"][0]["revised"], "2026-12-21")
+
     def test_deferral_only_applies_to_the_screened_revision(self):
         index = index_page(("a", "First report"), ("b", "Needs context"))
         entry = parse_index(index, self.provider["index_url"], [RULE])[1]
@@ -128,6 +139,72 @@ class SourceRegistryTests(unittest.TestCase):
         self.assertFalse(result["new"] or result["deferred"])
         self.assertEqual(result["errors"][0]["stage"], "article")
 
+    def test_deferred_article_is_rechecked_after_rolling_off_a_feed(self):
+        url = "https://third.test/b"
+        self.provider["discovery"] = {
+            "adapter": "reviewed",
+            "feeds": [{"adapter": "html", "url": "https://third.test/updates",
+                       "since": "2026-10-01", "entries": [RULE]}],
+            "deferred": [{"url": url, "index_fingerprint": "0" * 64, "reason": "Await full report.",
+                          "content_hash": article_fingerprint(ARTICLE, "main")}],
+        }
+        self.save()
+
+        def scan(body, *, content=True, available=True):
+            urls = []
+
+            def fetch(request):
+                urls.append(str(request.url))
+                if request.url.path == "/updates":
+                    return httpx.Response(200 if available else 503, text=INDEX)
+                return httpx.Response(200, text=body if str(request.url) == url else ARTICLE)
+
+            result = check_updates(self.path, content=content, transport=httpx.MockTransport(fetch))
+            self.assertEqual(urls.count(url), int(content))
+            provider = result["providers"][0]
+            self.assertEqual(provider["not_listed"], [])
+            return provider
+
+        self.assertEqual(scan(ARTICLE, content=False)["deferred"], [])
+        same = scan(ARTICLE)
+        self.assertEqual(same["status"], "clean")
+        self.assertEqual(same["deferred"][0]["index_status"], "not_listed")
+        for available in (True, False):
+            revised = scan(ARTICLE.replace("Original", "Revised"), available=available)
+            self.assertEqual(revised["status"], "review" if available else "partial")
+            self.assertEqual([item["url"] for item in revised["new"]], [url])
+            self.assertNotIn("index_fingerprint", revised["new"][0])
+        failed = scan("<html>no article</html>")
+        self.assertEqual(failed["status"], "partial")
+        self.assertFalse(failed["new"] or failed["deferred"])
+        self.assertNotIn("content_hash", failed["entries"][-1])
+
+    def test_deferred_pdf_uses_one_fetch_for_separately_tracked_titles(self):
+        from hashlib import sha256
+
+        body = b"%PDF current"
+        self.provider["discovery"]["deferred"] = [
+            {"url": f"https://third.test/card.pdf#{title}", "title": title, "discovery_identity": "url-title",
+             "index_fingerprint": "0" * 64, "reason": "Review pending.", "content_format": "pdf",
+             "content_hash": sha256(original).hexdigest()}
+            for title, original in (("A", body), ("B", b"%PDF earlier"))
+        ]
+        self.save()
+        paths = []
+
+        def fetch(request):
+            path = request.url.path
+            paths.append(path)
+            if path == "/card.pdf":
+                return httpx.Response(200, content=body)
+            return httpx.Response(200, text=INDEX if path == "/reports" else ARTICLE)
+
+        report = check_updates(self.path, content=True, transport=httpx.MockTransport(fetch))["providers"][0]
+        self.assertEqual(paths.count("/card.pdf"), 1)
+        self.assertFalse(report["errors"])
+        self.assertEqual([entry["title"] for entry in report["deferred"]], ["A"])
+        self.assertEqual([entry["title"] for entry in report["new"]], ["B"])
+
     def test_conflicting_pages_do_not_silently_replace_a_report(self):
         self.provider["discovery"]["index_urls"] = [
             "https://third.test/reports", "https://third.test/other",
@@ -137,29 +214,154 @@ class SourceRegistryTests(unittest.TestCase):
         self.assertEqual(result["status"], "error")
         self.assertIn("Conflicting metadata", result["errors"][0]["message"])
 
-    def test_anthropic_reports_distinguish_index_and_supplemental_sources(self):
+    def test_anthropic_reports_parse_ordinal_dates_and_keep_cards_separate(self):
         base = "https://alignment.anthropic.com/reports/"
-        active = ('<a class="note" href="active-concealment-of-information/">'
-                  '<h3>Active concealment of information</h3>'
-                  '<span class="meta">Published December 15, 2026</span></a>')
-        other = active.replace("active-concealment-of-information", "next").replace(
-            "Active concealment of information", "Another report"
+        provider = next(p for p in load_registry()["providers"] if p["id"] == "anthropic")
+        rules = provider["discovery"]["entries"]
+
+        def report(slug, title, day):
+            return (f'<a class="note" href="{slug}/"><h3>{title}</h3>'
+                    f'<span class="meta">Published December {day}, 2026</span></a>')
+
+        for day in ("1st", "2nd", "3rd", "11th", "21st", "22nd", "23rd", "31st"):
+            for value in (day, day[:-2]):
+                entry = parse_index(report("a", "A", value), base, rules)[0]
+                self.assertEqual(entry["updated"], f"2026-12-{int(day[:-2]):02}")
+        with self.assertRaises(ValueError):
+            parse_index(report("a", "A", "32nd"), base, rules)
+
+        active = report("active-concealment-of-information", "Active concealment of information", "15th")
+        others = report("next", "Next report", "22nd") + "".join(
+            report(s["id"], s["title"], "22nd") for s in provider["sources"]
+            if s["id"].startswith("working-around-")
         )
 
-        def scan(html):
+        def card(slug, month="December"):
+            return (f'<div role="row"><div role="cell">{slug}</div>'
+                    f'<div role="cell">{month} 2026</div>'
+                    f'<div role="cell"><a href="https://anthropic.com/{slug}">PDF</a></div></div>')
+
+        cards = "<main>" + (
+            card("claude-opus-5-6-sonnet-5-6-system-card")  # Alias of a /document/ URL
+            + card("old-system-card", "November") + card("next-system-card")
+        ) + "</main>"
+
+        def scan(html, listing=cards):
             def fetch(request):
-                self.assertEqual(str(request.url), base)
-                return httpx.Response(200, text=html)
+                if str(request.url) == base:
+                    return httpx.Response(200, text=html)
+                self.assertEqual(str(request.url), "https://www.anthropic.com/system-cards")
+                return httpx.Response(200, text=listing)
 
             return check_updates(selected="anthropic", transport=httpx.MockTransport(fetch))["providers"][0]
 
-        result = scan(active + other)
-        self.assertEqual([row["url"] for row in result["new"]], [base + "next/"])
+        result = scan(active + others)
+        new = {row["url"]: row for row in result["new"]}
+        self.assertEqual(set(new), {base + "next/", "https://anthropic.com/next-system-card"})
+        card_entry = new["https://anthropic.com/next-system-card"]
+        self.assertEqual(card_entry["updated"], "2026-12")
+        self.assertEqual(card_entry["content_format"], "pdf")
         self.assertFalse(result["changed"] or result["not_listed"] or result["errors"])
-        missing = scan(other)
+        missing = scan(others)
         self.assertEqual([row["id"] for row in missing["not_listed"]], ["active-concealment-of-information"])
         for broken in ("<p>redesign</p>", active.replace("December", "unknown")):
-            self.assertEqual(scan(broken)["status"], "error")
+            result = scan(broken)
+            self.assertEqual(result["status"], "partial")
+            self.assertEqual(result["errors"][0]["stage"], "index")
+            self.assertEqual(result["not_listed"], [])
+            self.assertEqual(result["new"], [card_entry])
+        result = scan(active + others, cards.replace("December", "unknown"))
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["errors"][0]["stage"], "feed")
+        self.assertEqual([row["url"] for row in result["new"]], [base + "next/"])
+
+    def test_hub_checks_beyond_preview_and_deduplicates_card_links(self):
+        from mrbench.source_feeds import parse_feed
+
+        feed = next(p for p in load_registry()["providers"] if p["id"] == "openai")["discovery"]["feeds"][0]
+
+        def row(path, day="21"):
+            return [0, {"published": [0, True], "title": [0, "Card"],
+                        "date": [0, f"2026-12-{day}"], "href": [0, path]}]
+
+        def page(*items):
+            props = json.dumps({"items": [1, items]})
+            return f"""<astro-island component-export="UpdatesList" props='{props}'>
+                     <a href="/a">First card</a></astro-island>"""
+
+        html = page(row("/a"), row("/b"), row("/old", "20"))
+        self.assertEqual(
+            [e["url"] for e in parse_feed(html, feed)],
+            [feed["url"] + name for name in ("a", "b")],
+        )
+        for broken in ("<main>Empty</main>", page(), page(row("/a", "32"))):
+            with self.assertRaises(ValueError):
+                parse_feed(broken, feed)
+        self.provider["discovery"] = {
+            "adapter": "reviewed", "feeds": [feed], "allowed_hosts": ["deploymentsafety.openai.com"]
+        }
+        self.source["url"] = feed["url"] + "a/"
+        self.source["index_fingerprint"] = index_fingerprint(self.source)
+        self.save()
+        result = self.check(article=html)["providers"][0]
+        self.assertFalse(result["errors"] or result["changed"])
+        self.assertEqual([e["url"] for e in result["new"]], [feed["url"] + "b"])
+
+    def test_rolling_rss_discovers_same_day_articles_but_never_implies_removal(self):
+        feed = {"adapter": "rss", "url": "https://third.test/feed", "kind": "report", "since": "2026-10-18"}
+        self.provider["discovery"] = {"adapter": "reviewed", "feeds": [feed]}
+        self.save()
+
+        def item(slug, day="18"):
+            return (f"<item><title>Article</title><link>https://third.test/{slug}</link>"
+                    f"<pubDate>Sun, {day} Oct 2026 23:45:00 -0800</pubDate></item>")
+
+        def scan(*items):
+            paths = []
+            def fetch(request):
+                paths.append(request.url.path)
+                xml = "<rss><channel>" + "".join(items) + "</channel></rss>"
+                return httpx.Response(200, text=xml if request.url.path == "/feed" else ARTICLE)
+
+            result = check_updates(self.path, content=True, transport=httpx.MockTransport(fetch))
+            return result["providers"][0], paths
+
+        result, paths = scan(item("old", "17"), item("b"), item("c"), item("b#more"))
+        self.assertCountEqual(paths, ["/feed", "/a", "/b", "/c"])
+        self.assertEqual([e["updated"] for e in result["new"]], ["2026-10-18"] * 2)
+        self.assertEqual(result["not_listed"], [])
+        self.assertFalse(result["errors"] or result["changed"])
+        self.assertEqual(scan(item("old", "17"))[0]["status"], "clean")
+        for broken in ("", "<bad>", item("a", "99"), item("b").replace("third.test", "outside.test")):
+            result, paths = scan(broken)
+            self.assertEqual(paths, ["/feed", "/a"])
+            self.assertEqual(result["status"], "partial")
+            self.assertEqual(result["not_listed"], [])
+            self.assertEqual(result["errors"][0]["url"], feed["url"])
+
+    def test_pdf_tracks_redirect_target_and_bytes_independently(self):
+        from hashlib import sha256
+
+        self.provider["discovery"] = {"adapter": "reviewed"}
+        original = b"%PDF fixture"
+        self.source.update(content_format="pdf", content_hash=sha256(original).hexdigest(),
+                           resolved_url="https://third.test/first.pdf")
+        self.save()
+
+        def check(target, payload):
+            def fetch(request):
+                if request.url.path == "/a":
+                    return httpx.Response(302, headers={"location": target})
+                return httpx.Response(200, content=payload)
+            report = check_updates(self.path, content=True, transport=httpx.MockTransport(fetch))
+            return report["providers"][0]
+
+        self.assertEqual(check("/first.pdf", original)["status"], "clean")
+        moved = check("/new.pdf", original)
+        self.assertEqual(moved["entries"][0]["resolved_url"], "https://third.test/new.pdf")
+        self.assertEqual(moved["changed"][0]["reasons"], ["pdf_target_changed"])
+        revised = check("/first.pdf", original + b" revision")
+        self.assertEqual(revised["changed"][0]["reasons"], ["article_content_changed"])
 
     def test_selected_components_and_pending_investigations_have_distinct_coverage(self):
         result = validate_coverage(catalog())
@@ -182,12 +384,12 @@ class SourceRegistryTests(unittest.TestCase):
         cases = catalog()
         result = validate_coverage(cases)
         self.assertEqual(result["provider_count"], 7)
-        self.assertEqual(result["source_count"], 82)
+        self.assertEqual(result["source_count"], 89)
         openai = next(
             provider for provider in result["providers"] if provider["id"] == "openai"
         )
-        self.assertEqual(openai["snapshot_counts"], {"reports": 30, "notices": 3, "system-cards": 7})
-        self.assertEqual(openai["case_count"], 64)
+        self.assertEqual(openai["snapshot_counts"], {"reports": 30, "notices": 3, "system-cards": 9})
+        self.assertEqual(openai["case_count"], 66)
 
         # Every citation should also lead back to its case from the source directory.
         for cid, case in cases.items():
@@ -268,6 +470,17 @@ class SourceRegistryTests(unittest.TestCase):
             {entry["title"] for entry in report["new"]},
             {"Second report", "First notice", "Second notice"},
         )
+        # A deferred pre-migration URL is still the same lead. Avoid a second fetch.
+        second = next(entry for entry in report["new"] if entry["title"] == "Second report")
+        original = {**second, "url": LEGACY_PREFIX + "second/"}
+        self.provider["discovery"]["deferred"] = [{
+            "url": original["url"], "index_fingerprint": index_fingerprint(original),
+            "content_hash": second["content_hash"], "reason": "Awaiting details.",
+        }]
+        self.save()
+        checked = check_updates(self.path, content=True, transport=transport)["providers"][0]
+        self.assertEqual([e["url"] for e in checked["deferred"]], [second["url"]])
+        self.assertEqual(len(checked["entries"]), 4)
         html = index(rows[:3])
         incomplete = check_updates(self.path, transport=transport)["providers"][0]
         self.assertEqual(incomplete["status"], "error")
@@ -368,6 +581,34 @@ class SourceRegistryTests(unittest.TestCase):
         provider = result["providers"][0]
         self.assertEqual(provider["entries"][0]["title"], "Revised title")
         self.assertEqual(provider["changed"][0]["reasons"], ["index_metadata_changed"])
+
+    def test_missing_or_unavailable_index_still_allows_direct_and_feed_checks(self):
+        self.provider["discovery"]["feeds"] = [{
+            "adapter": "html", "url": "https://third.test/updates",
+            "since": "2026-10-01", "entries": [RULE],
+        }]
+        self.save()
+        for available in (True, False):
+            paths = []
+
+            def fetch(request):
+                paths.append(request.url.path)
+                if request.url.path == "/reports":
+                    return httpx.Response(200 if available else 503, text=index_page(("b", "Second")))
+                if request.url.path == "/updates":
+                    return httpx.Response(200, text=index_page(("a#alias", "First"), ("c", "Third")))
+                return httpx.Response(200, text=ARTICLE.replace("Original", "Revised"))
+
+            result = check_updates(self.path, content=True, transport=httpx.MockTransport(fetch))
+            provider = result["providers"][0]
+            original = next(e for e in provider["entries"] if e.get("known_id") == "first")
+            self.assertEqual(paths.count("/a"), 1)
+            self.assertIn("/c", paths)
+            self.assertNotIn("index_fingerprint", original)
+            self.assertEqual(original["index_status"], "not_listed" if available else "unavailable")
+            self.assertEqual(provider["changed"][0]["reasons"], ["article_content_changed"])
+            self.assertEqual(bool(provider["not_listed"]), available)
+            self.assertEqual(provider["status"], "review" if available else "partial")
 
     def test_add_changed_missing_and_content_changes_do_not_mutate_inputs(self):
         before = {path: path.read_bytes() for path in self.root.rglob("*.json")}
